@@ -1,7 +1,14 @@
-# Node / Next.js / React: coi-default already ships Node LTS and pnpm via
-# mise, so no image of its own. Project versions follow .node-version/.nvmrc.
+# Node / Next.js / React: coi-default ships Node LTS; coi-node fixes pnpm.
+# Project versions follow .node-version/.nvmrc (after `mise install`).
 inherits = "base"
 context = "CONTEXT.md"
+
+[container]
+image = "coi-node"
+
+[container.build]
+base = "coi-default"
+script = "build.sh"
 
 [ports]
 pool = 2

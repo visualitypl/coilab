@@ -21,7 +21,7 @@ is read-only there; edit it on the Mac.
 | `config.toml` | Trusted coi config (`COI_CONFIG`): default profile, monitoring, secret masks |
 | `profiles/base/` | Shared settings (mise PATH, persistence, port pool), usable on its own |
 | `profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
-| `profiles/node/` | Node/Next/React on `coi-default`; ports 3000 and 5173 |
+| `profiles/node/` | `coi-node` image: standalone pnpm; ports 3000 and 5173 |
 | `profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
 | `profiles/python/` | `coi-python` image: uv; port 8000 |
 | `.claude/settings.json` | Claude Code settings seeded into every container |
@@ -73,7 +73,7 @@ Restart the VM so the `incus-admin` group applies. Then:
 ```bash
 git config --global user.name "…" && git config --global user.email "…"   # coi seeds commits from this
 coi build
-coi build --profile rails    # also rust / python as needed; node uses coi-default
+coi build --profile rails    # and node / rust / python as needed
 coi health
 ```
 
@@ -113,6 +113,9 @@ The app is reachable at `http://localhost:<port>`; the ports are listed in `coi 
   live outside the mount. Use a real clone.
 - A container is keyed by the workspace path. Moving a project folder means a
   new container (fresh gems/DB) and no `--resume` history.
+- The container is keyed by path, not profile, and its image is fixed when
+  it's created. To move a project to another stack profile, `coi shutdown
+  <container>` first (it deletes the container).
 - A project can't select its profile: `.coi/config.toml` in a repo is
   untrusted and the default-profile selector is ignored there. Pass
   `--profile` explicitly.
