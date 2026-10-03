@@ -14,5 +14,6 @@
         "repo": "hoblin/claude-ruby-marketplace"
       }
     }
-  }
+  },
+  "disableClaudeAiConnectors": true
 }

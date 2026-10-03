@@ -1,0 +1,121 @@
+# How coi works in this setup
+
+Verified against coi v0.13.0 (source + experiments, 2026-09-29 – 2026-10-04).
+Code references are paths in https://github.com/mensfeld/code-on-incus at that tag.
+
+## Layers
+
+macOS → Lima VM `coi` (Ubuntu 24.04 arm64, `vz`, virtiofs) → Incus + coi →
+one unprivileged system container per project (systemd, own services).
+
+- **Lima VM**: Incus needs a Linux kernel. Mounts keep their Mac paths inside
+  the VM. Lima forwards ports from the VM's `127.0.0.1` to the Mac.
+- **Incus**: `raw.idmap` maps the container's `code` (1000) to the Mac user
+  (501), so files written in `/workspace` have the right owner on the Mac.
+- **`coi shell`**:
+  - container name = hash of the workspace path
+  - mounts the workspace at `/workspace`
+  - read-only protected paths, plus empty bind-mounts over `secret_paths`
+  - copies `.credentials.json`, `settings.json` and `.claude.json` into the container
+  - appends coi's sandbox context and the profile `CONTEXT.md` to `~/.claude/CLAUDE.md`
+  - per-container nftables, port proxies, a monitor that auto-pauses/kills
+    on suspicious activity
+  - runs tmux with `claude --permission-mode bypassPermissions`
+- **HTTP path**: Mac `localhost:<port>` → limactl → incusd proxy (VM) →
+  server in the container.
+- **Persistence**: code on the Mac. Gems, packages and DB data in persistent
+  containers. Conversation history in the VM's `~/.coi/sessions-claude/`.
+  Processes don't survive `close`.
+
+## Configuration loading
+
+- `COI_CONFIG` (set by Lima `env:`) is a trusted config path. coi also scans
+  `dirname($COI_CONFIG)/profiles/` (`internal/config/defaults.go`,
+  `GetConfigPaths`, `GetProfileParentDirs`). `~/.coi/config.toml` and
+  `~/.coi/profiles/` in the VM are scanned too. They are kept empty, because
+  the same profile name in two locations is an error.
+- A project's own `.coi/config.toml` is **untrusted** and sanitized: it can't
+  pick the default profile, define prompts or env commands, or widen security.
+- Profile inheritance (`internal/config/merge.go`, `mergeProfiles`):
+  - maps (`environment`, `env_commands`, `prompts`) deep-merge
+  - arrays and `[ports]` are replaced
+  - scalars: the child wins, including `context`. There is one context file
+    per profile, and it's appended to coi's sandbox context.
+  - `tool.context_file` would *replace* coi's sandbox context. Not used here.
+- Claude seed (`internal/vmhost/machome.go`): on a Mac VM, coi looks at each
+  virtiofs mount under `/Users`, takes `<mount>/.claude` from the first
+  non-empty one (sorted), and its sibling `<mount>/.claude.json`. Here only
+  the `home/` mount has them. coi copies `.credentials.json`, `settings.json`,
+  `config.yml` and `CLAUDE.md` from that `.claude/`. Anything placed there
+  reaches every container. It only reads these files and never writes back.
+
+## Isolation between projects (verified 2026-09-29)
+
+- **Files**: a container sees only its `/workspace` (plus masks and
+  placeholders). Not `~/coi`, not other projects, not this configuration.
+- **Network** (`restricted`, the default):
+  - the only allowed destination is the VM gateway `10.166.11.1` (DNS)
+  - `10.0.0.0/8` (other containers), `172.16/12`, `192.168/16` and
+    `169.254/16` are rejected
+  - IP/ARP anti-spoofing on the veth
+  - the internet is open
+- **Shared**: the VM kernel, the same Claude token (a copy per container),
+  and the conversation history of all projects in the VM.
+
+## Claude in coi vs Claude on the Mac
+
+- **Prompt**: coi injects ~6 KB into `~/.claude/CLAUDE.md` ("COI Sandbox
+  Context": full autonomy, don't ask for confirmation, environment table,
+  ports, limitations), plus the profile `CONTEXT.md`. A copy is in
+  `~/SANDBOX_CONTEXT.md`.
+- **Permissions**: `bypassPermissions`. Managed settings
+  (`/etc/claude-code/managed-settings.json`) set `disableAutoMode` and
+  `includeCoAuthoredBy: false`, and a git hook strips AI attribution from
+  commits.
+- **Not present**: the Mac's auto-memory, personal skills, plugins beyond the
+  ones in `home/.claude/settings.json`, MCP servers, claude.ai connectors
+  (`disableClaudeAiConnectors`), statusline, Remote Control. Anthropic's
+  built-in `anthropic-skills:*` stay.
+
+## Verified behaviors and fixes
+
+- **Monitoring**: the default 50 MB threshold froze the container during
+  `mise install ruby`. The write detector counts container-wide cgroup IO and
+  reuses `file_read_threshold_mb`, so it's raised in `coi/config.toml`.
+- **Non-login shell**: Claude's Bash tool doesn't run `mise activate`, so
+  without help `ruby` isn't on PATH. Fixed by putting the mise shims on `PATH`
+  in `base` `[environment]`.
+- **Version files**: `MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS` in `base` makes
+  mise honor `.ruby-version`, `.node-version`/`.nvmrc` and `.python-version`.
+  A missing version needs `mise install`; Ruby comes as a prebuilt binary in
+  ~10 s.
+- **pnpm 12 from `coi-default`** (`npm:pnpm`) fails with `SyntaxError`, because
+  its native binary is never installed. `coi-node` switches to mise's
+  standalone `pnpm`.
+- **`secret_paths`** are `filepath.Glob` patterns relative to the workspace
+  root, with no recursion (`internal/session/secret_masks.go`), so nested
+  paths are listed explicitly. The `hardened` preset masks `database.yml`,
+  which breaks Rails.
+- **Protected-path placeholders** are created in the workspace on the host:
+  `.claude/settings.json`, `.claude/settings.local.json`,
+  `.codex/config.toml`, `.husky/`, `.vscode/`.
+- **Masked files** show as modified (` M`) in git inside the container,
+  because they're empty there. Use `git update-index --skip-worktree` on the
+  host so a `git add -A` can't commit them.
+- **Dev servers** need a TTY: `nohup bin/dev &` dies (tailwind watch exits,
+  then foreman stops web). The context files point Claude to a tmux window.
+- **`coi run -- <cmd>`** doesn't seed Claude config. `coi run --prompt` does,
+  exactly like `coi shell`, so use it to verify what Claude sees.
+- **Moving a project folder** gives it a new container and loses `--resume`
+  history (identity = path hash).
+- Symlinks and `git worktree` don't work in `projects/`: targets / `.git`
+  live outside the mount.
+
+## Installation history (this machine)
+
+- coi v0.13.0 via `install.sh` from the tag. The binary's sha256 matched
+  `checksums.txt`.
+- The installer didn't finish Incus init on a fresh Lima VM. Done manually:
+  `incusbr0` network, root disk on `btrfs-pool`, nic `eth0` (see README).
+- The `incus-admin` group works after a VM restart.
+- `git config --global` in the VM. coi seeds container git identity from it.

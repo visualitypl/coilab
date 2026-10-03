@@ -1,0 +1,72 @@
+# coi configuration
+
+Configuration for Claude Code sessions in code-on-incus (coi) containers on
+macOS. You (Claude) run here **on the Mac**, to help the developer change this
+setup or remember how to use it. `README.md` covers setup and daily use;
+`docs/how-it-works.md` covers internals and verified behaviors;
+`docs/upstream-questions.md` lists gaps reported to coi upstream.
+
+## Rules
+
+- **Nothing personal or project-specific goes into `coi/` or `home/`.** Both
+  reach every container. That rules out language or style preferences, notes
+  about the developer, and client names, infrastructure or secret names.
+  Project conventions belong in each project's own `CLAUDE.md`. The repo must
+  work for any user on any machine.
+- Never create `home/.claude/CLAUDE.md`: coi seeds it into every container.
+  Never commit `home/.claude/.credentials.json`.
+- Use coi's own mechanisms (profiles, inheritance, `COI_CONFIG`, documented
+  settings). Before relying on a coi behavior, verify it in the source at the
+  installed version (`coi version`): clone
+  `https://github.com/mensfeld/code-on-incus` at that tag into a temp
+  directory. Gaps go to `docs/upstream-questions.md`, not into wrappers.
+- Don't read or change projects in `~/coi/projects/`; they're outside this
+  session on purpose. Throwaway `~/coi/projects/smoke-*` dirs for tests are
+  fine; delete them afterwards.
+- Files are in English.
+
+## Where things live
+
+| Mac path | In the VM | Used for |
+|---|---|---|
+| `coi/` | same path, read-only | `COI_CONFIG` = `coi/config.toml`; profiles from `coi/profiles/` |
+| `home/` | same path, read-only | `.claude/{.credentials.json,settings.json}` + `.claude.json`, copied into each container at session start |
+| `~/coi/projects/` | same path, rw | workspaces, mounted as `/workspace` |
+| `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
+| `CLAUDE.md`, `README.md`, `docs/` | — | not visible to the VM or containers |
+
+Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
+`limactl shell --workdir <path> coi -- <cmd>`.
+
+## Applying changes
+
+| Change | How it takes effect |
+|---|---|
+| `coi/config.toml`, a profile's `config.toml` or `CONTEXT.md` | Read on the next `coi shell`/`coi run`; no copying. Check with `limactl shell coi -- coi profile info <name>` |
+| `home/.claude/settings.json`, `home/.claude.json` | Copied at the next session start |
+| A profile's `build.sh` or `[container.build]` | `limactl shell coi -- coi build --profile <name>`. Existing containers keep their old image: `coi list`, then `coi shutdown <container>` (deletes it, including gems and DB) |
+| New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README |
+| `lima.yaml` (mounts, env, CPU/RAM) | Edit the file, then apply the same change to the live VM: `limactl stop coi && limactl edit coi --set '<yq expr>' && limactl start coi`. Stopping the VM stops all containers; ask first |
+| Claude token expired | `security find-generic-password -s "Claude Code-credentials" -w > home/.claude/.credentials.json && chmod 600 home/.claude/.credentials.json` |
+| coi upgrade | Read the CHANGELOG between versions, re-run `install.sh` from the new tag with `VERSION=`, verify the checksum, `coi build` all images, update the version in README and docs |
+
+Before stopping the VM, or running `coi shutdown --all`, check `coi list`
+for running containers. The developer may have live sessions.
+
+## Verifying
+
+1. `limactl shell coi -- coi profile list` (and `coi profile info <name>`)
+   catches config errors.
+2. Runtime check in a throwaway workspace (a container is keyed by path, so
+   use one directory per profile):
+   ```bash
+   mkdir -p ~/coi/projects/smoke-<profile>
+   limactl shell --workdir /Users/you/coi/projects/smoke-<profile> coi -- \
+     coi run --profile <profile> -- bash -c '<checks>'
+   ```
+3. What Claude sees (context, settings, MCP): `coi run --prompt "<diagnostic
+   prompt>"`. Plain `coi run -- <cmd>` doesn't seed Claude config.
+4. Clean up: `coi shutdown <container>` for the smoke containers, then
+   `rm -rf ~/coi/projects/smoke-*`.
+
+Commit and push changes (`origin` = private GitHub repo) once verified.

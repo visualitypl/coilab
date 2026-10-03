@@ -24,7 +24,7 @@ su - postgres -c "psql -tc \"SELECT 1 FROM pg_roles WHERE rolname='${CODE_USER}'
 systemctl stop postgresql
 
 # Ruby via mise. Projects' .ruby-version is honored through
-# MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS (profiles/base/config.toml).
+# MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS (coi/profiles/base/config.toml).
 for v in $RUBY_VERSIONS; do
   su - "$CODE_USER" -c "mise install ruby@${v}"
 done

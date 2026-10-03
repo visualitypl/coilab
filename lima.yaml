@@ -2,7 +2,7 @@
 # (the lima-smoke CI lane) and the wiki's macOS Setup Guide.
 # Differences from upstream:
 #   - vmType vz + aarch64 image (Apple Silicon; upstream CI: qemu + x86_64)
-#   - instead of the whole ~, only ~/coi/configuration and ~/coi/projects are shared
+#   - instead of the whole ~, only ~/coi/configuration/{coi,home} and ~/coi/projects are shared
 vmType: vz
 images:
   - location: "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-arm64.img"
@@ -14,12 +14,15 @@ disk: "60GiB"
 
 mountType: "virtiofs"
 mounts:
-  # coi treats every virtiofs mount under /Users as a Mac-home candidate and
-  # seeds Claude from <mount>/.claude + <mount>/.claude.json, first non-empty
-  # one wins (internal/vmhost/machome.go). Only this mount has them.
-  # Read-only: coi only reads it, and nothing in the VM can alter the trusted
-  # config. Edit on the Mac.
-  - location: "~/coi/configuration"
+  # Trusted coi config + profiles. Read-only: nothing in the VM can alter it;
+  # edit on the Mac.
+  - location: "~/coi/configuration/coi"
+    writable: false
+  # Seed for every container's Claude: coi treats each virtiofs mount under
+  # /Users as a Mac-home candidate and copies <mount>/.claude +
+  # <mount>/.claude.json from the first non-empty one
+  # (internal/vmhost/machome.go). Only this mount has them. coi only reads it.
+  - location: "~/coi/configuration/home"
     writable: false
   # Project checkouts; each `coi shell` mounts one of them as /workspace.
   - location: "~/coi/projects"
@@ -28,7 +31,7 @@ mounts:
 # Trusted coi config; profiles are read from profiles/ next to it
 # (internal/config/defaults.go, GetProfileParentDirs).
 env:
-  COI_CONFIG: "/Users/you/coi/configuration/config.toml"
+  COI_CONFIG: "/Users/you/coi/configuration/coi/config.toml"
 
 # We use Incus inside the guest; skip Lima's containerd provisioning entirely.
 containerd:

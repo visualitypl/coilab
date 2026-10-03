@@ -10,23 +10,25 @@ Lima VM → Incus → one system container per project.
 └── projects/        ← project clones, one per folder
 ```
 
-Only these two folders are shared with the VM (`lima.yaml`). `configuration/`
-is read-only there; edit it on the Mac.
+The VM sees only `configuration/coi`, `configuration/home` (both read-only)
+and `projects/` (`lima.yaml`). Edit the configuration on the Mac.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
+| `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
+| `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, `COI_CONFIG` |
-| `config.toml` | Trusted coi config (`COI_CONFIG`): default profile, monitoring, secret masks |
-| `profiles/base/` | Shared settings (mise PATH, persistence, port pool), usable on its own |
-| `profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
-| `profiles/node/` | `coi-node` image: standalone pnpm; ports 3000 and 5173 |
-| `profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
-| `profiles/python/` | `coi-python` image: uv; port 8000 |
-| `.claude/settings.json` | Claude Code settings seeded into every container |
-| `.claude.json` | Onboarding state seeded into every container |
-| `.claude/.credentials.json` | OAuth token, **not in git** |
+| `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, monitoring, secret masks |
+| `coi/profiles/base/` | Shared settings (mise PATH, persistence, port pool), usable on its own |
+| `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
+| `coi/profiles/node/` | `coi-node` image: standalone pnpm; ports 3000 and 5173 |
+| `coi/profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
+| `coi/profiles/python/` | `coi-python` image: uv; port 8000 |
+| `home/.claude/settings.json` | Claude Code settings seeded into every container (claude.ai connectors off) |
+| `home/.claude.json` | Onboarding state seeded into every container |
+| `home/.claude/.credentials.json` | OAuth token, **not in git** |
 
 Stack profiles use `inherits = "base"`. `[environment]` merges, while
 `[ports]` and `context` replace the parent's, so each stack's `CONTEXT.md`
@@ -44,6 +46,8 @@ mkdir -p ~/coi/projects
 ```
 
 Change the `COI_CONFIG` path in `lima.yaml` to your Mac user's home.
+`lima.yaml` is copied into `~/.lima/coi/lima.yaml` at create time; later
+changes are applied with `limactl edit coi` (see `CLAUDE.md`).
 
 ```bash
 limactl create --name coi ~/coi/configuration/lima.yaml
@@ -80,8 +84,8 @@ coi health
 Claude token (on the Mac; repeat when it expires):
 
 ```bash
-security find-generic-password -s "Claude Code-credentials" -w > ~/coi/configuration/.claude/.credentials.json
-chmod 600 ~/coi/configuration/.claude/.credentials.json
+security find-generic-password -s "Claude Code-credentials" -w > ~/coi/configuration/home/.claude/.credentials.json
+chmod 600 ~/coi/configuration/home/.claude/.credentials.json
 ```
 
 ## Daily flow
@@ -92,8 +96,7 @@ cd ~/coi/projects/<app>
 git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = empty in the container; don't commit that
 echo ".codex/" >> .git/info/exclude                                 # coi placeholder
 
-limactl shell coi
-cd /Users/you/coi/projects/<app>
+limactl shell --workdir /Users/you/coi/projects/<app> coi   # from any directory on the Mac
 coi shell                       # rails (default)
 coi shell --profile node        # or rust / python / base
 coi shell --resume              # continue; also: coi attach, coi list
@@ -103,6 +106,12 @@ cd ~/coi/projects/<app> && git push                                 # from the M
 ```
 
 The app is reachable at `http://localhost:<port>`; the ports are listed in `coi list`.
+
+## Changing the configuration
+
+Run `claude` in `~/coi/configuration` on the Mac. That session sees only this
+repo (not `projects/`), and `CLAUDE.md` tells it how to apply each kind of
+change. Nothing in the repo root is seeded into containers.
 
 ## Gotchas
 
