@@ -1,0 +1,20 @@
+# Shared by every stack profile (`inherits = "base"`), and usable on its own
+# for anything without a dedicated profile. coi-default already ships mise,
+# Node LTS, Python 3, pnpm, build-essential, Docker and gh.
+# Inheritance: [environment] merges, [ports] and `context` are replaced
+# (internal/config/merge.go, mergeProfiles).
+context = "CONTEXT.md"
+
+[container]
+image = "coi-default"
+persistent = true            # keep installed packages, caches and services between sessions
+
+[environment]
+# Claude's Bash tool runs non-login shells, which skip `mise activate` from
+# .profile/.bashrc; put mise shims on PATH so mise-managed tools resolve.
+PATH = "/home/code/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
+# Honor .ruby-version / .node-version / .nvmrc / .python-version in projects.
+MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS = "ruby,node,python"
+
+[ports]
+pool = 3                     # free identity-mapped ports, listed in COI_PORTS

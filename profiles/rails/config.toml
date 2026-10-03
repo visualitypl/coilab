@@ -1,0 +1,20 @@
+# Rails: Ruby (mise), PostgreSQL, Redis and libvips baked into coi-rails.
+inherits = "base"
+context = "CONTEXT.md"
+
+[container]
+image = "coi-rails"
+
+[container.build]
+base = "coi-default"
+script = "build.sh"
+
+[environment]
+BINDING = "0.0.0.0"          # bin/rails server / bin/dev listen beyond container loopback
+
+[ports]
+pool = 2                     # spare ports for anything else (vite, mailcatcher, ...)
+
+[[ports.map]]
+name = "web"                 # rails server on :3000, published as COI_PORT_WEB on the Mac
+container = 3000

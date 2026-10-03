@@ -1,0 +1,13 @@
+# Rust: stable toolchain (rustup via mise) baked into coi-rust. Projects pin
+# their toolchain with rust-toolchain.toml; rustup fetches it on first use.
+inherits = "base"
+context = "CONTEXT.md"
+
+[container]
+image = "coi-rust"
+
+[container.build]
+base = "coi-default"
+script = "build.sh"
+
+# [ports] inherited from base: pool only, servers pick a port from COI_PORTS.

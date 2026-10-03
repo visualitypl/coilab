@@ -1,0 +1,32 @@
+# Trusted coi config, loaded through COI_CONFIG (set in lima.yaml). Kept
+# minimal: everything not set here is coi's shipped default (restricted
+# network, bypass permission mode, no SSH agent forwarding, protected paths).
+
+[defaults]
+profile = "rails"            # bare `coi shell`; other stacks: --profile node|rust|python|base
+
+[monitoring]
+enabled = true               # Best-Practices: "Set [monitoring] enabled = true in your global ~/.coi/config.toml"
+# Best-Practices: "Tune thresholds ... Increase file_read_threshold_mb".
+# The write detector reuses these values (internal/monitor/detector.go) and
+# counts container-wide cgroup IO, so the 50 MB default freezes the container
+# on every `mise install`, `bundle install`, `pnpm install` or `cargo build`.
+file_read_threshold_mb = 1024.0
+file_read_rate_mb_per_sec = 512.0
+
+[security]
+# Masked (empty bind-mount) inside /workspace. Patterns are filepath.Glob
+# relative to the workspace ROOT, not recursive (internal/session/secret_masks.go),
+# so nested paths are spelled out. Based on the hardened preset minus
+# database.yml (Rails needs it to boot). Fresh clones usually have none of
+# these; this is the safety net for keys copied in by hand.
+secret_paths = [
+  ".env", ".env.*",
+  "config/master.key", "config/credentials/*.key",
+  ".kamal/secrets*",
+  "*.pem", "*.key", "*.p12",
+  ".npmrc", ".netrc", ".git-credentials", ".pypirc",
+  "credentials.json", "service_account.json",
+  "*.tfvars", "*.tfstate",
+  "secrets/**",
+]

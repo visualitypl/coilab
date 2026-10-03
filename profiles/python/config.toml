@@ -1,0 +1,18 @@
+# Python: coi-default ships Python 3 via mise; coi-python adds uv and the
+# system headers common Python packages compile against.
+inherits = "base"
+context = "CONTEXT.md"
+
+[container]
+image = "coi-python"
+
+[container.build]
+base = "coi-default"
+script = "build.sh"
+
+[ports]
+pool = 2
+
+[[ports.map]]
+name = "web"                 # Django / FastAPI / Flask, published as COI_PORT_WEB
+container = 8000

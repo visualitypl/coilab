@@ -1,0 +1,120 @@
+# coi configuration
+
+Configuration for running Claude Code sessions in isolated containers with
+[code-on-incus](https://github.com/mensfeld/code-on-incus) (coi) on macOS:
+Lima VM → Incus → one system container per project.
+
+```
+~/coi/
+├── configuration/   ← this repo
+└── projects/        ← project clones, one per folder
+```
+
+Only these two folders are shared with the VM (`lima.yaml`). `configuration/`
+is read-only there; edit it on the Mac.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `lima.yaml` | VM definition: mounts, `COI_CONFIG` |
+| `config.toml` | Trusted coi config (`COI_CONFIG`): default profile, monitoring, secret masks |
+| `profiles/base/` | Shared settings (mise PATH, persistence, port pool), usable on its own |
+| `profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
+| `profiles/node/` | Node/Next/React on `coi-default`; ports 3000 and 5173 |
+| `profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
+| `profiles/python/` | `coi-python` image: uv; port 8000 |
+| `.claude/settings.json` | Claude Code settings seeded into every container |
+| `.claude.json` | Onboarding state seeded into every container |
+| `.claude/.credentials.json` | OAuth token, **not in git** |
+
+Stack profiles use `inherits = "base"`. `[environment]` merges, while
+`[ports]` and `context` replace the parent's, so each stack's `CONTEXT.md`
+repeats the short "Sandbox workflow" section.
+
+The context files describe the sandbox and the stack only. Project
+conventions belong in each project's own `CLAUDE.md`.
+
+## New machine
+
+```bash
+brew install lima
+git clone <this repo> ~/coi/configuration
+mkdir -p ~/coi/projects
+```
+
+Change the `COI_CONFIG` path in `lima.yaml` to your Mac user's home.
+
+```bash
+limactl create --name coi ~/coi/configuration/lima.yaml
+limactl start coi
+limactl shell coi
+```
+
+In the VM, install coi from a release tag and check the binary against
+`checksums.txt`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mensfeld/code-on-incus/v0.13.0/install.sh -o install.sh
+NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.13.0 bash install.sh
+```
+
+If the installer can't finish Incus init (seen on a fresh Lima VM: "Failed to
+automatically find an unused IPv4 subnet"):
+
+```bash
+incus network create incusbr0 ipv4.address=10.166.11.1/24 ipv4.nat=true ipv6.address=none
+incus profile device add default root disk pool=btrfs-pool path=/
+incus profile device add default eth0 nic network=incusbr0 name=eth0
+```
+
+Restart the VM so the `incus-admin` group applies. Then:
+
+```bash
+git config --global user.name "…" && git config --global user.email "…"   # coi seeds commits from this
+coi build
+coi build --profile rails    # also rust / python as needed; node uses coi-default
+coi health
+```
+
+Claude token (on the Mac; repeat when it expires):
+
+```bash
+security find-generic-password -s "Claude Code-credentials" -w > ~/coi/configuration/.claude/.credentials.json
+chmod 600 ~/coi/configuration/.claude/.credentials.json
+```
+
+## Daily flow
+
+```bash
+git clone git@github.com:<org>/<app>.git ~/coi/projects/<app>     # on the Mac
+cd ~/coi/projects/<app>
+git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = empty in the container; don't commit that
+echo ".codex/" >> .git/info/exclude                                 # coi placeholder
+
+limactl shell coi
+cd /Users/you/coi/projects/<app>
+coi shell                       # rails (default)
+coi shell --profile node        # or rust / python / base
+coi shell --resume              # continue; also: coi attach, coi list
+close                           # end the session (not `exit`)
+
+cd ~/coi/projects/<app> && git push                                 # from the Mac; no keys in the container
+```
+
+The app is reachable at `http://localhost:<port>`; the ports are listed in `coi list`.
+
+## Gotchas
+
+- coi creates empty placeholders of protected paths in the workspace on the
+  host: `.claude/settings.json`, `.claude/settings.local.json`,
+  `.codex/config.toml`, `.husky/`, `.vscode/`.
+- Symlinks and `git worktree` don't work for projects: their targets / `.git`
+  live outside the mount. Use a real clone.
+- A container is keyed by the workspace path. Moving a project folder means a
+  new container (fresh gems/DB) and no `--resume` history.
+- A project can't select its profile: `.coi/config.toml` in a repo is
+  untrusted and the default-profile selector is ignored there. Pass
+  `--profile` explicitly.
+- Never `nohup` a dev server; without a TTY watchers exit (the context files
+  tell Claude to use a tmux window).

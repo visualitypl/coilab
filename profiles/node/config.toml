@@ -1,0 +1,15 @@
+# Node / Next.js / React: coi-default already ships Node LTS and pnpm via
+# mise, so no image of its own. Project versions follow .node-version/.nvmrc.
+inherits = "base"
+context = "CONTEXT.md"
+
+[ports]
+pool = 2
+
+[[ports.map]]
+name = "web"                 # next dev / node servers, published as COI_PORT_WEB
+container = 3000
+
+[[ports.map]]
+name = "vite"                # vite dev server, published as COI_PORT_VITE
+container = 5173

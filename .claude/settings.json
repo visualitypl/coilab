@@ -1,0 +1,18 @@
+{
+  "model": "opus",
+  "effortLevel": "xhigh",
+  "theme": "dark",
+  "autoCompactEnabled": false,
+  "enabledPlugins": {
+    "ruby-lsp@claude-plugins-official": true,
+    "rpi@claude-ruby-marketplace": true
+  },
+  "extraKnownMarketplaces": {
+    "claude-ruby-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "hoblin/claude-ruby-marketplace"
+      }
+    }
+  }
+}
