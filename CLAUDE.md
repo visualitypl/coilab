@@ -14,7 +14,8 @@ setup or remember how to use it. `README.md` covers setup and daily use;
   Project conventions belong in each project's own `CLAUDE.md`. The repo must
   work for any user on any machine.
 - Never create `home/.claude/CLAUDE.md`: coi seeds it into every container.
-  Never commit `home/.claude/.credentials.json`.
+  Never commit `home/.claude-oauth-token`, and don't put a
+  `home/.claude/.credentials.json` back (it goes stale; see README).
 - Use coi's own mechanisms (profiles, inheritance, `COI_CONFIG`, documented
   settings). Before relying on a coi behavior, verify it in the source at the
   installed version (`coi version`): clone
@@ -30,7 +31,7 @@ setup or remember how to use it. `README.md` covers setup and daily use;
 | Mac path | In the VM | Used for |
 |---|---|---|
 | `coi/` | same path, read-only | `COI_CONFIG` = `coi/config.toml`; profiles from `coi/profiles/` |
-| `home/` | same path, read-only | `.claude/{.credentials.json,settings.json}` + `.claude.json`, copied into each container at session start |
+| `home/` | same path, read-only | `.claude/settings.json` + `.claude.json`, copied into each container at session start; `.claude-oauth-token`, read by `env_commands` in `coi/config.toml` |
 | `~/coi/projects/` | same path, rw | workspaces, mounted as `/workspace` |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
 | `CLAUDE.md`, `README.md`, `docs/` | — | not visible to the VM or containers |
@@ -47,7 +48,7 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 | A profile's `build.sh` or `[container.build]` | `limactl shell coi -- coi build --profile <name>`. Existing containers keep their old image: `coi list`, then `coi shutdown <container>` (deletes it, including gems and DB) |
 | New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README |
 | `lima.yaml` (mounts, env, CPU/RAM) | Edit the file, then apply the same change to the live VM: `limactl stop coi && limactl edit coi --set '<yq expr>' && limactl start coi`. Stopping the VM stops all containers; ask first |
-| Claude token expired | `security find-generic-password -s "Claude Code-credentials" -w > home/.claude/.credentials.json && chmod 600 home/.claude/.credentials.json` |
+| Claude token expired/revoked | The developer runs `claude setup-token` in their own terminal and saves it to `home/.claude-oauth-token` (README). Not through you: the token would land in the transcript. Update the "created" date in README |
 | coi upgrade | Read the CHANGELOG between versions, re-run `install.sh` from the new tag with `VERSION=`, verify the checksum, `coi build` all images, update the version in README and docs |
 
 Before stopping the VM, or running `coi shutdown --all`, check `coi list`

@@ -16,7 +16,9 @@ one unprivileged system container per project (systemd, own services).
   - container name = hash of the workspace path
   - mounts the workspace at `/workspace`
   - read-only protected paths, plus empty bind-mounts over `secret_paths`
-  - copies `.credentials.json`, `settings.json` and `.claude.json` into the container
+  - copies `settings.json` and `.claude.json` into the container
+  - runs `[defaults.env_commands]` in the VM and passes the output as env vars
+    (here: `CLAUDE_CODE_OAUTH_TOKEN`)
   - appends coi's sandbox context and the profile `CONTEXT.md` to `~/.claude/CLAUDE.md`
   - per-container nftables, port proxies, a monitor that auto-pauses/kills
     on suspicious activity
@@ -48,6 +50,10 @@ one unprivileged system container per project (systemd, own services).
   the `home/` mount has them. coi copies `.credentials.json`, `settings.json`,
   `config.yml` and `CLAUDE.md` from that `.claude/`. Anything placed there
   reaches every container. It only reads these files and never writes back.
+- `[defaults.env_commands]` (`internal/cli/env_commands.go`, used by both
+  `coi shell` and `coi run` via `buildContainerEnv`): each command runs with
+  `sh -c` in the VM at session start, and its trimmed stdout becomes an env
+  var. A failing command aborts the launch. Trusted config only.
 
 ## Isolation between projects (verified 2026-09-29)
 
@@ -59,7 +65,7 @@ one unprivileged system container per project (systemd, own services).
     `169.254/16` are rejected
   - IP/ARP anti-spoofing on the veth
   - the internet is open
-- **Shared**: the VM kernel, the same Claude token (a copy per container),
+- **Shared**: the VM kernel, the same Claude token (env var per container),
   and the conversation history of all projects in the VM.
 
 ## Claude in coi vs Claude on the Mac
@@ -110,6 +116,17 @@ one unprivileged system container per project (systemd, own services).
   history (identity = path hash).
 - Symlinks and `git worktree` don't work in `projects/`: targets / `.git`
   live outside the mount.
+
+- **Claude auth** (2026-10-05): a seeded `.credentials.json` dumped from the
+  Keychain died within hours. Claude on the Mac rotated the refresh token, so
+  every container started logged out, and a login inside a container isn't
+  written back. Now `claude setup-token` (1 year, no rotation) is injected as
+  `CLAUDE_CODE_OAUTH_TOKEN`. Verified with no `.credentials.json` in the
+  container: headless `coi run --prompt` works, and `coi shell` goes straight
+  to the prompt after the folder-trust dialog. Claude hides the var from its
+  Bash tool, but it's still in `/proc/<pid>/environ` of the `code` user. The
+  banner says "Claude API" instead of the plan, and the startup effort showed
+  `medium` despite `effortLevel: "xhigh"` (xhigh is selectable via `/effort`).
 
 ## Installation history (this machine)
 

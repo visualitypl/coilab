@@ -28,7 +28,7 @@ and `projects/` (`lima.yaml`). Edit the configuration on the Mac.
 | `coi/profiles/python/` | `coi-python` image: uv; port 8000 |
 | `home/.claude/settings.json` | Claude Code settings seeded into every container (claude.ai connectors off) |
 | `home/.claude.json` | Onboarding state seeded into every container |
-| `home/.claude/.credentials.json` | OAuth token, **not in git** |
+| `home/.claude-oauth-token` | Long-lived Claude token, injected as `CLAUDE_CODE_OAUTH_TOKEN`; **not in git** |
 
 Stack profiles use `inherits = "base"`. `[environment]` merges, while
 `[ports]` and `context` replace the parent's, so each stack's `CONTEXT.md`
@@ -81,12 +81,20 @@ coi build --profile rails    # and node / rust / python as needed
 coi health
 ```
 
-Claude token (on the Mac; repeat when it expires):
+Claude token (on the Mac, in your own terminal). `claude setup-token` makes a
+token that's valid for one year and never rotates. Sessions refuse to start
+until the file exists:
 
 ```bash
-security find-generic-password -s "Claude Code-credentials" -w > ~/coi/configuration/home/.claude/.credentials.json
-chmod 600 ~/coi/configuration/home/.claude/.credentials.json
+claude setup-token        # opens the browser, prints the token; copy it
+pbpaste > ~/coi/configuration/home/.claude-oauth-token
+chmod 600 ~/coi/configuration/home/.claude-oauth-token
 ```
+
+Current token created 2026-10-05; renew by ~2026-10 next year, or sooner if it's
+revoked (signing out all sessions, losing the plan seat) or leaked. Don't seed
+a `home/.claude/.credentials.json` copied from the Keychain: its refresh token
+rotates whenever the Mac refreshes, which kills the copy within hours.
 
 ## Daily flow
 

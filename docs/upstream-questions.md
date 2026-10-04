@@ -12,9 +12,13 @@ are noted; the canonical answer belongs to the coi author.
    Keychain). With refresh-token rotation (Keychain vs file vs per-container
    copies), who refreshes, and can a container log the host out? Is
    `claude setup-token` / `CLAUDE_CODE_OAUTH_TOKEN` a supported alternative?
+   *Seen here: the seeded copy died within hours, once the Mac rotated the
+   refresh token. Now a setup-token is injected via `env_commands`.*
 3. **The agent can read the token.** `/home/code/.claude/.credentials.json` is
    owned by `code`, the user Claude runs as. The FAQ says it is "not
-   available to arbitrary commands". Contradiction?
+   available to arbitrary commands". Contradiction? *With
+   `CLAUDE_CODE_OAUTH_TOKEN` the token is in the process environment of
+   `code`, so it's still readable from `/proc`.*
 4. **`~/.claude.json` is copied 1:1** (`internal/session/setup_config.go`):
    project history, `oauthAccount`, per-project `mcpServers` with keys. Is a
    filter planned? *Here: a minimal `home/.claude.json`.*

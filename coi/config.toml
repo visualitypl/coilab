@@ -5,6 +5,16 @@
 [defaults]
 profile = "rails"            # bare `coi shell`; other stacks: --profile node|rust|python|base
 
+# Claude auth: a long-lived token from `claude setup-token` (on the Mac), read
+# in the VM at every session start and injected as CLAUDE_CODE_OAUTH_TOKEN. A
+# seeded .credentials.json doesn't last: its refresh token rotates whenever the
+# Mac (or another container) refreshes, which kills every other copy. The file
+# sits next to coi/ in the read-only home/ mount; coi seeds only named files
+# from home/.claude/, so it never reaches a container as a file. A missing file
+# aborts the launch.
+[defaults.env_commands]
+CLAUDE_CODE_OAUTH_TOKEN = 'cat "$(dirname "$COI_CONFIG")/../home/.claude-oauth-token"'
+
 [monitoring]
 enabled = true               # Best-Practices: "Set [monitoring] enabled = true in your global ~/.coi/config.toml"
 # Best-Practices: "Tune thresholds ... Increase file_read_threshold_mb".
