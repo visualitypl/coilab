@@ -127,6 +127,12 @@ one unprivileged system container per project (systemd, own services).
   Bash tool, but it's still in `/proc/<pid>/environ` of the `code` user. The
   banner says "Claude API" instead of the plan, and the startup effort showed
   `medium` despite `effortLevel: "xhigh"` (xhigh is selectable via `/effort`).
+- **Folder trust** (2026-10-05): Claude stores it per path in `~/.claude.json`
+  (`projects["/workspace"].hasTrustDialogAccepted`). The workspace is always
+  `/workspace`, so one entry in `home/.claude.json` covers every project. coi
+  copies the file and merges only its sandbox settings on top, so the entry
+  survives (checked with `jq .projects ~/.claude.json` in a container). The
+  container is the trust boundary anyway: coi runs Claude in bypass mode.
 
 ## Installation history (this machine)
 

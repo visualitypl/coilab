@@ -27,7 +27,7 @@ and `projects/` (`lima.yaml`). Edit the configuration on the Mac.
 | `coi/profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
 | `coi/profiles/python/` | `coi-python` image: uv; port 8000 |
 | `home/.claude/settings.json` | Claude Code settings seeded into every container (claude.ai connectors off) |
-| `home/.claude.json` | Onboarding state seeded into every container |
+| `home/.claude.json` | Onboarding state and folder trust for `/workspace`, seeded into every container |
 | `home/.claude-oauth-token` | Long-lived Claude token, injected as `CLAUDE_CODE_OAUTH_TOKEN`; **not in git** |
 
 Stack profiles use `inherits = "base"`. `[environment]` merges, while
