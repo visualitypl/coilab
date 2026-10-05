@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds coi-rust on top of coi-default (which already ships mise and
-# build-essential).
+# Builds coi-rust on top of coi-base, i.e. coi-default (which already ships
+# mise and build-essential).
 set -euo pipefail
 
 CODE_USER=code

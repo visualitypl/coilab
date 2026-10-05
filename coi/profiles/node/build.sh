@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds coi-node on top of coi-default (which already ships Node LTS and
-# mise).
+# Builds coi-node on top of coi-base, i.e. coi-default (which already ships
+# Node LTS and mise).
 set -euo pipefail
 
 CODE_USER=code

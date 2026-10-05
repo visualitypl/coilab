@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds coi-python on top of coi-default (which already ships mise with
-# Python 3, build-essential and libpq headers).
+# Builds coi-python on top of coi-base, i.e. coi-default (which already ships
+# mise with Python 3, build-essential and libpq headers).
 set -euo pipefail
 
 CODE_USER=code

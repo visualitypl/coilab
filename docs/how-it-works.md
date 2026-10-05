@@ -108,6 +108,14 @@ one unprivileged system container per project (systemd, own services).
 - **Masked files** show as modified (` M`) in git inside the container,
   because they're empty there. Use `git update-index --skip-worktree` on the
   host so a `git add -A` can't commit them.
+- **Status line**: coi copies only `settings.json`, `.credentials.json`,
+  `config.yml` and `CLAUDE.md` from `~/.claude` (`internal/tool/credentials/catalog.toml`),
+  and `coi build` pushes only the build script into the build container
+  (`internal/image/builder.go`). So the script is embedded in
+  `coi/profiles/base/build.sh` and installed as `/usr/local/bin/claude-statusline`,
+  with `jq`, which coi-default lacks. The folder segment shows `workspace`:
+  the workspace is always mounted there, and coi's context file has no host
+  path either.
 - **Dev servers** need a TTY: `nohup bin/dev &` dies (tailwind watch exits,
   then foreman stops web). The context files point Claude to a tmux window.
 - **`coi run -- <cmd>`** doesn't seed Claude config. `coi run --prompt` does,

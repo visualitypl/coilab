@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds coi-rails on top of coi-default (which already ships mise, Node,
-# build-essential, libpq/libyaml/sqlite dev headers, postgresql-client,
-# redis-tools, imagemagick, Docker and gh).
+# Builds coi-rails on top of coi-base, i.e. coi-default (which already ships
+# mise, Node, build-essential, libpq/libyaml/sqlite dev headers,
+# postgresql-client, redis-tools, imagemagick, Docker and gh).
 set -euo pipefail
 
 CODE_USER=code

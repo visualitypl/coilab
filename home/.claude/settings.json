@@ -15,5 +15,10 @@
       }
     }
   },
-  "disableClaudeAiConnectors": true
+  "disableClaudeAiConnectors": true,
+  "statusLine": {
+    "type": "command",
+    "command": "/usr/local/bin/claude-statusline",
+    "refreshInterval": 60
+  }
 }

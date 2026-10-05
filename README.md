@@ -21,12 +21,12 @@ and `projects/` (`lima.yaml`). Edit the configuration on the Mac.
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, `COI_CONFIG` |
 | `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, monitoring, secret masks |
-| `coi/profiles/base/` | Shared settings (mise PATH, persistence, port pool), usable on its own |
+| `coi/profiles/base/` | `coi-base` image (coi-default + jq + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
 | `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
 | `coi/profiles/node/` | `coi-node` image: standalone pnpm; ports 3000 and 5173 |
 | `coi/profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
 | `coi/profiles/python/` | `coi-python` image: uv; port 8000 |
-| `home/.claude/settings.json` | Claude Code settings seeded into every container (claude.ai connectors off) |
+| `home/.claude/settings.json` | Claude Code settings seeded into every container (claude.ai connectors off, status line from `coi-base`) |
 | `home/.claude.json` | Onboarding state and folder trust for `/workspace`, seeded into every container |
 | `home/.claude-oauth-token` | Long-lived Claude token, injected as `CLAUDE_CODE_OAUTH_TOKEN`; **not in git** |
 
@@ -77,6 +77,7 @@ Restart the VM so the `incus-admin` group applies. Then:
 ```bash
 git config --global user.name "…" && git config --global user.email "…"   # coi seeds commits from this
 coi build
+coi build --profile base     # first: the stack images build on coi-base
 coi build --profile rails    # and node / rust / python as needed
 coi health
 ```

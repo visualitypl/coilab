@@ -7,7 +7,7 @@ context = "CONTEXT.md"
 image = "coi-rust"
 
 [container.build]
-base = "coi-default"
+base = "coi-base"
 script = "build.sh"
 
 # [ports] inherited from base: pool only, servers pick a port from COI_PORTS.
