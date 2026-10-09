@@ -105,8 +105,9 @@ cd ~/coi/projects/<app>
 git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = empty in the container; don't commit that
 echo ".codex/" >> .git/info/exclude                                 # coi placeholder
 
-limactl shell --workdir /Users/you/coi/projects/<app> coi   # from any directory on the Mac
-coi shell                       # rails (default)
+limactl shell coi               # opens in the same path in the VM (falls back to the VM home outside projects/)
+                                # from elsewhere: limactl shell --workdir /Users/you/coi/projects/<app> coi
+coi shell                       # rails (default); in one step: limactl shell coi coi shell
 coi shell --profile node        # or rust / python / base
 coi shell --resume              # continue; also: coi attach, coi list
 close                           # end the session (not `exit`)
