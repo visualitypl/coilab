@@ -10,7 +10,7 @@ images:
 
 cpus: 6
 memory: "6GiB"
-disk: "60GiB"
+disk: "70GiB"
 
 mountType: "virtiofs"
 mounts:
