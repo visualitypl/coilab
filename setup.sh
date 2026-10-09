@@ -69,6 +69,7 @@ if [[ "$installed" != *" $COI_VERSION"* ]]; then
   vm bash -c "curl -fsSL https://raw.githubusercontent.com/mensfeld/code-on-incus/$COI_VERSION/install.sh -o /tmp/coi-install.sh &&
     NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=$COI_VERSION bash /tmp/coi-install.sh" || true
   upgraded=true
+  vm test -x /usr/local/bin/coi || die "the coi installer failed (output above); fix the cause and re-run ./setup.sh"
 fi
 # install.sh doesn't check the binary against the release's checksums.txt.
 vm bash -c "set -e

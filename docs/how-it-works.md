@@ -151,6 +151,10 @@ one unprivileged system container per project (systemd, own services).
 - The installer doesn't finish Incus init on a fresh Lima VM (seen
   2026-09-29 and 2026-10-09). `setup.sh` adds the `incusbr0` network
   (`10.166.11.1/24`), the root disk on `btrfs-pool` and nic `eth0`.
+- On one network (2026-10-09) the Mac's DNS returned SERVFAIL/empty for
+  `pkgs.zabbly.com` (a CNAME to `cloud.zabbly.com`), so the installer
+  couldn't add the Incus repo. Workaround in README: public DNS in the VM
+  until the next restart.
 - The `incus-admin` group works only after a VM restart.
 - `git config --global` in the VM, copied from the Mac. coi seeds container
   git identity from it.

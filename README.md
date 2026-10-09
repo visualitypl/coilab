@@ -38,6 +38,16 @@ asks for the Claude token at the end (see [Claude token](#claude-token)).
 You can re-run it at any time: it skips what's done, so it also finishes an
 interrupted setup.
 
+If the coi installer fails with `Could not resolve host: pkgs.zabbly.com`
+(where it gets Incus), your network's DNS is failing for that name; the VM
+resolves through the Mac. Point the VM at public DNS until its next restart,
+which `setup.sh` does right after the install, and re-run:
+
+```bash
+limactl shell coi -- sudo resolvectl dns eth0 1.1.1.1 8.8.8.8
+./setup.sh
+```
+
 Before the first run, look at what you may want to change:
 
 - `home/.claude/settings.json`: Claude Code settings for every container.
