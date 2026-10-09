@@ -24,6 +24,9 @@ setup or remember how to use it. `README.md` covers setup and daily use;
 - Don't read or change projects in `~/coi/projects/`; they're outside this
   session on purpose. Throwaway `~/coi/projects/smoke-*` dirs for tests are
   fine; delete them afterwards.
+- `setup.sh` must stay idempotent and must not need Claude: a new user runs
+  it on a fresh Mac. When a setup step changes, change it there and in the
+  README's "Setup by hand" section.
 - Files are in English.
 
 ## Where things live
@@ -34,6 +37,7 @@ setup or remember how to use it. `README.md` covers setup and daily use;
 | `home/` | same path, read-only | `.claude/settings.json` + `.claude.json`, copied into each container at session start; `.claude-oauth-token`, read by `env_commands` in `coi/config.toml` |
 | `~/coi/projects/` | same path, rw | workspaces, mounted as `/workspace` |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
+| `setup.sh` | — | sets up or repairs the VM, coi and images; pins `COI_VERSION` |
 | `CLAUDE.md`, `README.md`, `docs/` | — | not visible to the VM or containers |
 
 Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
@@ -46,10 +50,10 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 | `coi/config.toml`, a profile's `config.toml` or `CONTEXT.md` | Read on the next `coi shell`/`coi run`; no copying. Check with `limactl shell coi -- coi profile info <name>` |
 | `home/.claude/settings.json`, `home/.claude.json` | Copied at the next session start |
 | A profile's `build.sh` or `[container.build]` | `limactl shell coi -- coi build --force --profile <name>` (without `--force` an existing image is kept). A change to `base` needs every stack image rebuilt after it. Existing containers keep their old image: `coi list`, then `coi shutdown <container>` (deletes it, including gems and DB) |
-| New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README |
+| New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README and to `ALL_STACKS` and the profile `case` in `setup.sh` |
 | `lima.yaml` (mounts, env, CPU/RAM) | Edit the file, then apply the same change to the live VM: `limactl stop coi && limactl edit coi --set '<yq expr>' && limactl start coi`. Stopping the VM stops all containers; ask first |
-| Claude token expired/revoked | The developer runs `claude setup-token` in their own terminal and saves it to `home/.claude-oauth-token` (README). Not through you: the token would land in the transcript. Update the "created" date in README |
-| coi upgrade | Read the CHANGELOG between versions, re-run `install.sh` from the new tag with `VERSION=`, verify the checksum, `coi build` all images, update the version in README and docs |
+| Claude token expired/revoked | The developer runs `claude setup-token` in their own terminal and saves it to `home/.claude-oauth-token` (README, or `./setup.sh` prompts for it when the file is missing). Not through you: the token would land in the transcript |
+| coi upgrade | Read the CHANGELOG between versions, change `COI_VERSION` in `setup.sh` and run `./setup.sh` (it installs, verifies the checksum and rebuilds every image it builds; pass no args for all), update the version in README ("Setup by hand") and docs |
 
 Before stopping the VM, or running `coi shutdown --all`, check `coi list`
 for running containers. The developer may have live sessions.
@@ -62,7 +66,7 @@ for running containers. The developer may have live sessions.
    use one directory per profile):
    ```bash
    mkdir -p ~/coi/projects/smoke-<profile>
-   limactl shell --workdir /Users/you/coi/projects/smoke-<profile> coi -- \
+   limactl shell --workdir "$HOME/coi/projects/smoke-<profile>" coi -- \
      coi run --profile <profile> -- bash -c '<checks>'
    ```
 3. What Claude sees (context, settings, MCP): `coi run --prompt "<diagnostic
@@ -70,4 +74,4 @@ for running containers. The developer may have live sessions.
 4. Clean up: `coi shutdown <container>` for the smoke containers, then
    `rm -rf ~/coi/projects/smoke-*`.
 
-Commit and push changes (`origin` = private GitHub repo) once verified.
+Commit and push changes once verified.

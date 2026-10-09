@@ -31,7 +31,9 @@ one unprivileged system container per project (systemd, own services).
 
 ## Configuration loading
 
-- `COI_CONFIG` (set by Lima `env:`) is a trusted config path. coi also scans
+- `COI_CONFIG` (written to the VM's `/etc/environment` by the provision
+  script in `lima.yaml`; Lima's `env:` can't template the Mac user) is a
+  trusted config path. coi also scans
   `dirname($COI_CONFIG)/profiles/` (`internal/config/defaults.go`,
   `GetConfigPaths`, `GetProfileParentDirs`). `~/.coi/config.toml` and
   `~/.coi/profiles/` in the VM are scanned too. They are kept empty, because
@@ -142,11 +144,17 @@ one unprivileged system container per project (systemd, own services).
   survives (checked with `jq .projects ~/.claude.json` in a container). The
   container is the trust boundary anyway: coi runs Claude in bypass mode.
 
-## Installation history (this machine)
+## Installation (what `setup.sh` handles)
 
-- coi v0.13.0 via `install.sh` from the tag. The binary's sha256 matched
-  `checksums.txt`.
-- The installer didn't finish Incus init on a fresh Lima VM. Done manually:
-  `incusbr0` network, root disk on `btrfs-pool`, nic `eth0` (see README).
-- The `incus-admin` group works after a VM restart.
-- `git config --global` in the VM. coi seeds container git identity from it.
+- coi via `install.sh` from the tag in `COI_VERSION`. The installer doesn't
+  check `checksums.txt`, so `setup.sh` compares the binary's sha256 itself.
+- The installer doesn't finish Incus init on a fresh Lima VM (seen
+  2026-09-29 and 2026-10-09). `setup.sh` adds the `incusbr0` network
+  (`10.166.11.1/24`), the root disk on `btrfs-pool` and nic `eth0`.
+- The `incus-admin` group works only after a VM restart.
+- `git config --global` in the VM, copied from the Mac. coi seeds container
+  git identity from it.
+- `coi health --fix` adds the passwordless sudo rules for nft/iptables that
+  network isolation needs.
+- Image builds leave orphaned firewall rules; `coi clean --orphans` removes
+  them.

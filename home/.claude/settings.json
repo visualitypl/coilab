@@ -1,6 +1,6 @@
 {
   "model": "opus",
-  "effortLevel": "high",
+  "effortLevel": "medium",
   "theme": "dark",
   "autoCompactEnabled": false,
   "enabledPlugins": {

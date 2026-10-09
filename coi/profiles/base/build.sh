@@ -25,7 +25,7 @@ cat > /usr/local/bin/claude-statusline <<'STATUSLINE'
 # Data comes from the JSON Claude Code pipes on stdin. See:
 # https://code.claude.com/docs/en/statusline
 
-# Force C numeric locale so printf parses "23.5" (pl_PL uses a comma separator).
+# Force C numeric locale so printf parses "23.5" (some locales use a comma separator).
 export LC_NUMERIC=C
 
 input=$(cat)

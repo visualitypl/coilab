@@ -29,9 +29,18 @@ mounts:
     writable: true
 
 # Trusted coi config; profiles are read from profiles/ next to it
-# (internal/config/defaults.go, GetProfileParentDirs).
-env:
-  COI_CONFIG: "/Users/you/coi/configuration/coi/config.toml"
+# (internal/config/defaults.go, GetProfileParentDirs). Set here rather than in
+# `env:`, which can't use template variables; {{.User}} is the Mac user, so
+# this is the mount above at its Mac path.
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eu
+      line="COI_CONFIG=/Users/{{.User}}/coi/configuration/coi/config.toml"
+      grep -qxF "$line" /etc/environment && exit 0
+      sed -i '/^COI_CONFIG=/d' /etc/environment
+      echo "$line" >> /etc/environment
 
 # We use Incus inside the guest; skip Lima's containerd provisioning entirely.
 containerd:

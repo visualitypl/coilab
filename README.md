@@ -1,8 +1,9 @@
 # coi configuration
 
-Configuration for running Claude Code sessions in isolated containers with
-[code-on-incus](https://github.com/mensfeld/code-on-incus) (coi) on macOS:
-Lima VM → Incus → one system container per project.
+A starter kit for running Claude Code in isolated containers on a Mac, with
+[code-on-incus](https://github.com/mensfeld/code-on-incus) (coi):
+Lima VM → Incus → one system container per project. Claude runs there with
+full autonomy, but sees only that project's folder.
 
 ```
 ~/coi/
@@ -11,12 +12,45 @@ Lima VM → Incus → one system container per project.
 ```
 
 The VM sees only `configuration/coi`, `configuration/home` (both read-only)
-and `projects/` (`lima.yaml`). Edit the configuration on the Mac.
+and `projects/` (`lima.yaml`). You edit the configuration on the Mac.
+
+## Requirements
+
+- An Apple Silicon Mac. The VM takes 6 CPUs, 6 GiB RAM and up to 70 GiB of
+  disk (`lima.yaml`), and the images take about 8 GiB.
+- [Homebrew](https://brew.sh), or [Lima](https://lima-vm.io) installed
+  some other way.
+- A Claude Pro/Max plan and Claude Code on the Mac, once, to create the
+  session token (`claude setup-token`).
+- `git config --global user.name` and `user.email` set on the Mac. coi uses
+  them for commits made in containers.
+
+## Setup
+
+```bash
+git clone <this repo> ~/coi/configuration      # this exact path: lima.yaml mounts it
+cd ~/coi/configuration
+./setup.sh                                     # or: ./setup.sh rails node  (only these stacks)
+```
+
+`setup.sh` takes 20–30 minutes on the first run, mostly for image builds. It
+asks for the Claude token at the end (see [Claude token](#claude-token)).
+You can re-run it at any time: it skips what's done, so it also finishes an
+interrupted setup.
+
+Before the first run, look at what you may want to change:
+
+- `home/.claude/settings.json`: Claude Code settings for every container.
+  It ships with model `opus`, effort `medium`, dark theme, auto-compact off and
+  two Ruby plugins (`ruby-lsp`, `rpi`). Change them to your own taste.
+- `lima.yaml`: CPU, memory and disk of the VM.
+- `coi/config.toml`: the default profile (`rails`) and the secret masks.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
+| `setup.sh` | Sets up or repairs the VM, coi and the images; pins the coi version |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, `COI_CONFIG` |
@@ -37,54 +71,12 @@ repeats the short "Sandbox workflow" section.
 The context files describe the sandbox and the stack only. Project
 conventions belong in each project's own `CLAUDE.md`.
 
-## New machine
+## Claude token
 
-```bash
-brew install lima
-git clone <this repo> ~/coi/configuration
-mkdir -p ~/coi/projects
-```
-
-Change the `COI_CONFIG` path in `lima.yaml` to your Mac user's home.
-`lima.yaml` is copied into `~/.lima/coi/lima.yaml` at create time; later
-changes are applied with `limactl edit coi` (see `CLAUDE.md`).
-
-```bash
-limactl create --name coi ~/coi/configuration/lima.yaml
-limactl start coi
-limactl shell coi
-```
-
-In the VM, install coi from a release tag and check the binary against
-`checksums.txt`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/mensfeld/code-on-incus/v0.13.0/install.sh -o install.sh
-NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.13.0 bash install.sh
-```
-
-If the installer can't finish Incus init (seen on a fresh Lima VM: "Failed to
-automatically find an unused IPv4 subnet"):
-
-```bash
-incus network create incusbr0 ipv4.address=10.166.11.1/24 ipv4.nat=true ipv6.address=none
-incus profile device add default root disk pool=btrfs-pool path=/
-incus profile device add default eth0 nic network=incusbr0 name=eth0
-```
-
-Restart the VM so the `incus-admin` group applies. Then:
-
-```bash
-git config --global user.name "…" && git config --global user.email "…"   # coi seeds commits from this
-coi build
-coi build --profile base     # first: the stack images build on coi-base
-coi build --profile rails    # and node / rust / python as needed
-coi health
-```
-
-Claude token (on the Mac, in your own terminal). `claude setup-token` makes a
-token that's valid for one year and never rotates. Sessions refuse to start
-until the file exists:
+Containers authenticate with a token from `claude setup-token`. It's valid
+for one year and never rotates. Sessions refuse to start until
+`home/.claude-oauth-token` exists. `setup.sh` asks you to paste it. To create
+or replace it by hand, in your own terminal on the Mac:
 
 ```bash
 claude setup-token        # opens the browser, prints the token; copy it
@@ -92,10 +84,60 @@ pbpaste > ~/coi/configuration/home/.claude-oauth-token
 chmod 600 ~/coi/configuration/home/.claude-oauth-token
 ```
 
-Current token created 2026-10-05; renew by ~2026-10 next year, or sooner if it's
-revoked (signing out all sessions, losing the plan seat) or leaked. Don't seed
-a `home/.claude/.credentials.json` copied from the Keychain: its refresh token
+The file's date (`ls -l home/.claude-oauth-token`, or `./setup.sh`) tells you
+when it was created. Renew it before a year passes, or sooner if it's revoked
+(signing out all sessions, losing the plan seat) or leaked. Don't seed a
+`home/.claude/.credentials.json` copied from the Keychain: its refresh token
 rotates whenever the Mac refreshes, which kills the copy within hours.
+
+## Setup by hand
+
+What `setup.sh` does, if you'd rather run the steps yourself:
+
+```bash
+brew install lima
+mkdir -p ~/coi/projects
+limactl create --name coi ~/coi/configuration/lima.yaml
+limactl start coi
+limactl shell coi
+```
+
+`lima.yaml` is copied into `~/.lima/coi/lima.yaml` at create time; later
+changes are applied with `limactl edit coi` (see `CLAUDE.md`).
+
+In the VM, install coi from a release tag (the version is `COI_VERSION` in
+`setup.sh`) and check the binary against `checksums.txt`; the installer
+doesn't:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mensfeld/code-on-incus/v0.13.0/install.sh -o install.sh
+NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.13.0 bash install.sh
+curl -fsSL https://github.com/mensfeld/code-on-incus/releases/download/v0.13.0/checksums.txt | grep coi-linux-arm64
+sha256sum /usr/local/bin/coi                  # must match
+```
+
+If the installer can't finish Incus init (seen on a fresh Lima VM: "Failed to
+automatically find an unused IPv4 subnet"):
+
+```bash
+sudo incus network create incusbr0 ipv4.address=10.166.11.1/24 ipv4.nat=true ipv6.address=none
+sudo incus profile device add default root disk pool=btrfs-pool path=/
+sudo incus profile device add default eth0 nic network=incusbr0 name=eth0
+```
+
+Restart the VM (`limactl stop coi && limactl start coi` on the Mac) so the
+`incus-admin` group applies. Then, in the VM:
+
+```bash
+git config --global user.name "…" && git config --global user.email "…"   # coi seeds commits from this
+coi health --fix             # sudo rules for network isolation
+coi build
+coi build --profile base     # first: the stack images build on coi-base
+coi build --profile rails    # and node / rust / python as needed
+coi health
+```
+
+Then create the [Claude token](#claude-token).
 
 ## Daily flow
 
@@ -106,7 +148,7 @@ git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = em
 echo ".codex/" >> .git/info/exclude                                 # coi placeholder
 
 limactl shell coi               # opens in the same path in the VM (falls back to the VM home outside projects/)
-                                # from elsewhere: limactl shell --workdir /Users/you/coi/projects/<app> coi
+                                # from elsewhere: limactl shell --workdir "$HOME/coi/projects/<app>" coi
 coi shell                       # rails (default); in one step: limactl shell coi coi shell
 coi shell --profile node        # or rust / python / base
 coi shell --resume              # continue; also: coi attach, coi list
@@ -119,9 +161,19 @@ The app is reachable at `http://localhost:<port>`; the ports are listed in `coi 
 
 ## Changing the configuration
 
-Run `claude` in `~/coi/configuration` on the Mac. That session sees only this
-repo (not `projects/`), and `CLAUDE.md` tells it how to apply each kind of
-change. Nothing in the repo root is seeded into containers.
+Edit the files on the Mac. `CLAUDE.md` has a table of how each kind of change
+takes effect (some apply at the next session, image changes need a rebuild,
+VM changes need `limactl edit`) and how to verify it. Despite the name, it's
+plain instructions you can follow yourself.
+
+Or run `claude` in `~/coi/configuration` on the Mac and ask for the change.
+That session sees only this repo (not `projects/`) and follows the same
+notes. Nothing in the repo root is seeded into containers.
+
+To upgrade coi, change `COI_VERSION` in `setup.sh` after reading the
+[CHANGELOG](https://github.com/mensfeld/code-on-incus/blob/master/CHANGELOG.md),
+and re-run it. It installs and checks the new binary and rebuilds the images.
+Existing containers keep their old image until `coi shutdown <container>`.
 
 ## Gotchas
 
