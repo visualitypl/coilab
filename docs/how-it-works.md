@@ -144,6 +144,21 @@ one unprivileged system container per project (systemd, own services).
   survives (checked with `jq .projects ~/.claude.json` in a container). The
   container is the trust boundary anyway: coi runs Claude in bypass mode.
 
+- **GitHub access** (2026-11-06): 1Password's SSH agent socket on the Mac
+  reaches the VM through a Lima reverse socket forward (`portForwards` with
+  `reverse: true`) at `~/.ssh/1password-agent.sock`; `/etc/environment` sets
+  `SSH_AUTH_SOCK` to it, and coi (`[ssh] forward_agent`) adds an Incus proxy
+  device for it at `/tmp/ssh-agent.sock` in the container
+  (`internal/session/setup_ssh.go`). It doesn't depend on the Mac shell's
+  `SSH_AUTH_SOCK` or on how `limactl` was started. The socket in the VM
+  exists even while 1Password isn't running; `ssh-add -l` then fails with
+  "communication with agent failed". Restricted network mode allows
+  `github.com:22`. `.git/config` is a protected (read-only) path, so
+  `git push -u` and `git config` in the repo fail with "Device or resource
+  busy". GitHub enforces rulesets per account, so the containers use a
+  separate account; private repos of a personal account need GitHub Pro for
+  rulesets (the API returns 403 "Upgrade to GitHub Pro").
+
 ## Installation (what `setup.sh` handles)
 
 - coi via `install.sh` from the tag in `COI_VERSION`. The installer doesn't

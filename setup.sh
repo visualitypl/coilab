@@ -17,6 +17,10 @@ VM="${COI_VM:-coi}"
 REPO="$(cd "$(dirname "$0")" && pwd)"
 PROJECTS="$HOME/coi/projects"
 TOKEN_FILE="$REPO/home/.claude-oauth-token"
+OP_APP="/Applications/1Password.app"
+OP_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+OP_AGENT_TOML="$HOME/.config/1Password/ssh/agent.toml"
+OP_VAULT="coi"
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
@@ -51,6 +55,32 @@ if ! command -v limactl >/dev/null; then
 fi
 mkdir -p "$PROJECTS"
 note "ok: $(limactl --version), projects in $PROJECTS"
+
+step "1Password"
+# Containers reach GitHub through 1Password's SSH agent (lima.yaml). The
+# app asks for approval on every use; the key never leaves it.
+if [ ! -d "$OP_APP" ]; then
+  command -v brew >/dev/null || die "install 1Password first: https://1password.com/downloads/mac"
+  note "installing 1Password with Homebrew"
+  brew install --cask 1password
+fi
+# The agent is shared with every container, so it may offer only the keys in
+# the "coi" vault. Without this file it offers every SSH key in the default
+# vault, personal ones included.
+if [ ! -e "$OP_AGENT_TOML" ]; then
+  mkdir -p "$(dirname "$OP_AGENT_TOML")"
+  cat > "$OP_AGENT_TOML" <<EOF
+# Written by ~/coi/configuration/setup.sh. coi containers can use every key
+# this agent offers, so it offers only the keys in the "$OP_VAULT" vault.
+[[ssh-keys]]
+vault = "$OP_VAULT"
+EOF
+  note "wrote $OP_AGENT_TOML (only the \"$OP_VAULT\" vault)"
+elif ! grep -qx "vault = \"$OP_VAULT\"" "$OP_AGENT_TOML"; then
+  note "WARNING: $OP_AGENT_TOML exists and doesn't name the \"$OP_VAULT\" vault."
+  note "Containers can use every key it offers; limit it to [[ssh-keys]] vault = \"$OP_VAULT\"."
+fi
+note "ok: $OP_APP"
 
 step "Lima VM '$VM'"
 if ! limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
@@ -154,6 +184,43 @@ else
   note "MISSING: sessions won't start until you create it (README, \"Claude token\")"
 fi
 
+step "GitHub key in 1Password"
+op_keys() { SSH_AUTH_SOCK="$OP_SOCK" ssh-add -L 2>/dev/null || true; }
+keys="$(op_keys)"
+while [ -z "$keys" ] && [ -t 0 ]; do
+  note "1Password's SSH agent offers no key yet. In the 1Password app:"
+  note "  1. Sign in (or create an account)."
+  note "  2. Settings > Developer: turn on \"Use the SSH agent\", and set"
+  note "     \"Ask approval for each new\" to \"For each new request\"."
+  note "  3. Create a vault named \"$OP_VAULT\". In it: New Item > SSH Key > Generate"
+  note "     (Ed25519), named e.g. \"coi GitHub\"."
+  note "Then add its public key to the separate GitHub account for containers"
+  note "(README, \"GitHub access\"), never to your own account."
+  read -rp "    Press Enter when done (Ctrl-C to finish later): " _
+  keys="$(op_keys)"
+done
+if [ -z "$keys" ]; then
+  note "MISSING: containers have no GitHub access until you add a key (README, \"GitHub access\")"
+else
+  note "public key(s) offered to containers:"
+  printf '%s\n' "$keys" | sed 's/^/      /'
+  [ "$(printf '%s\n' "$keys" | wc -l)" -eq 1 ] ||
+    note "WARNING: more than one key; containers can use each of them"
+  vm ssh-add -l >/dev/null 2>&1 ||
+    die "the VM can't reach 1Password's agent; restart the VM (limactl stop $VM && limactl start $VM) and re-run"
+  note "the VM reaches the agent"
+  if [ -t 0 ]; then
+    note "Checking which GitHub account the key logs in as; approve the request in 1Password."
+    out="$(vm ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -T git@github.com 2>&1 || true)"
+    login="$(sed -n 's/^Hi \([^!]*\)!.*/\1/p' <<<"$out")"
+    [ -n "$login" ] || die "GitHub didn't accept the key: $out"
+    me="$(gh api user --jq .login 2>/dev/null || true)"
+    [ "$login" != "$me" ] ||
+      die "the key logs in as your own account ($me); containers must use a separate, restricted account"
+    note "the key logs in as GitHub user '$login'"
+  fi
+fi
+
 step "coi health"
 vm coi health 2>/dev/null | grep -E '\[(FAIL|WARN)\]|^STATUS: ' || true
 
@@ -163,4 +230,8 @@ Done. Start a session:
   cd ~/coi/projects/<app>     # a clone of your project
   limactl shell $VM
   coi shell                   # rails; or --profile node|rust|python|base
+
+Before a container may push to a repo, protect it and grant the container
+account access (once per repo, as yourself):
+  ./github-grant.sh <container-account> <owner>/<repo>
 EOF

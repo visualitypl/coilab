@@ -1,6 +1,6 @@
 # Trusted coi config, loaded through COI_CONFIG (set in lima.yaml). Kept
 # minimal: everything not set here is coi's shipped default (restricted
-# network, bypass permission mode, no SSH agent forwarding, protected paths).
+# network, bypass permission mode, protected paths).
 
 [defaults]
 profile = "rails"            # bare `coi shell`; other stacks: --profile node|rust|python|base
@@ -14,6 +14,14 @@ profile = "rails"            # bare `coi shell`; other stacks: --profile node|ru
 # aborts the launch.
 [defaults.env_commands]
 CLAUDE_CODE_OAUTH_TOKEN = 'cat "$(dirname "$COI_CONFIG")/../home/.claude-oauth-token"'
+
+# GitHub access: the VM's SSH_AUTH_SOCK is 1Password's agent on the Mac
+# (lima.yaml), limited to the keys in its "coi" vault (agent.toml, written
+# by setup.sh). Every use needs the developer's approval in 1Password.
+# The key belongs to a separate GitHub account that rulesets restrict
+# (github-grant.sh), never to the developer's own account.
+[ssh]
+forward_agent = true
 
 [monitoring]
 enabled = true               # Best-Practices: "Set [monitoring] enabled = true in your global ~/.coi/config.toml"

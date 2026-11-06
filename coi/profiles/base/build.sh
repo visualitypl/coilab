@@ -7,7 +7,16 @@ set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq jq git
+apt-get install -y -qq jq git openssh-client curl
+
+# GitHub over SSH, through the 1Password agent coi forwards into the
+# container. Host keys come from GitHub's API over HTTPS, so the first
+# connection needs no trust-on-first-use prompt.
+curl -fsSL https://api.github.com/meta |
+  jq -r '.ssh_keys[] | "github.com " + .' > /etc/ssh/ssh_known_hosts
+grep -q '^github.com ssh-ed25519 ' /etc/ssh/ssh_known_hosts
+# Projects cloned over HTTPS have no credentials in the container; use SSH.
+git config --system url."git@github.com:".insteadOf "https://github.com/"
 
 # Claude Code status line, referenced by statusLine in
 # home/.claude/settings.json.

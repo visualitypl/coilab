@@ -24,6 +24,10 @@ and `projects/` (`lima.yaml`). You edit the configuration on the Mac.
   session token (`claude setup-token`).
 - `git config --global user.name` and `user.email` set on the Mac. coi uses
   them for commits made in containers.
+- For GitHub access from containers (optional): a 1Password account
+  (`setup.sh` installs the app), a second GitHub account for the containers,
+  and admin rights on the repos, which must be on GitHub Team/Enterprise (org)
+  or Pro (personal account). See [GitHub access](#github-access).
 
 ## Setup
 
@@ -33,8 +37,10 @@ cd ~/coi/configuration
 ./setup.sh                                     # or: ./setup.sh rails node  (only these stacks)
 ```
 
-`setup.sh` takes 20–30 minutes on the first run, mostly for image builds. It
-asks for the Claude token at the end (see [Claude token](#claude-token)).
+`setup.sh` takes 20–30 minutes on the first run, mostly for image builds. At
+the end it asks for the Claude token (see [Claude token](#claude-token)) and
+walks you through the GitHub key in 1Password (see
+[GitHub access](#github-access)).
 You can re-run it at any time: it skips what's done, so it also finishes an
 interrupted setup.
 
@@ -60,12 +66,13 @@ Before the first run, look at what you may want to change:
 
 | Path | What it is |
 |---|---|
-| `setup.sh` | Sets up or repairs the VM, coi and the images; pins the coi version |
+| `setup.sh` | Sets up or repairs the VM, coi, the images and 1Password's SSH agent; pins the coi version |
+| `github-grant.sh` | Protects a GitHub repo with rulesets, then gives the containers' account push access to it |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
-| `lima.yaml` | VM definition: mounts, `COI_CONFIG` |
-| `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, monitoring, secret masks |
-| `coi/profiles/base/` | `coi-base` image (coi-default + jq + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
+| `lima.yaml` | VM definition: mounts, 1Password agent socket, `COI_CONFIG`, `SSH_AUTH_SOCK` |
+| `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, SSH agent forwarding, monitoring, secret masks |
+| `coi/profiles/base/` | `coi-base` image (coi-default + jq + GitHub host keys + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
 | `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
 | `coi/profiles/node/` | `coi-node` image: standalone pnpm; ports 3000 and 5173 |
 | `coi/profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
@@ -100,13 +107,74 @@ when it was created. Renew it before a year passes, or sooner if it's revoked
 `home/.claude/.credentials.json` copied from the Keychain: its refresh token
 rotates whenever the Mac refreshes, which kills the copy within hours.
 
+## GitHub access
+
+Containers can fetch and push over SSH, restricted on GitHub's side:
+
+| | Containers | You |
+|---|---|---|
+| Fetch, push to other branches | yes, after you approve each request in 1Password | yes |
+| Push to, create or force-push `main`, `master`, `staging`, `develop`, `uat`, `testing`, the default branch | rejected | yes |
+| Delete or force-push any branch | rejected | yes |
+| GitHub API (PRs, merges, settings) | no: the key is SSH only | yes |
+| Repos | only the ones you grant | yours |
+
+How:
+
+- **A separate GitHub account** for the containers. GitHub applies rules per
+  account, not per key: any key or token of your own account has all your
+  rights. Commits still carry your name and email (from your git config); only
+  the push is the container account's.
+- **Rulesets on each repo** bind everyone except repo admins (and an optional
+  team), so they bind the container account. `github-grant.sh` creates them
+  before inviting the account, so it never reaches an unprotected repo.
+- **The key lives only in 1Password** on the Mac. Lima exposes 1Password's SSH
+  agent in the VM (`lima.yaml`), and coi forwards it into each container
+  (`[ssh] forward_agent`). 1Password asks you on every request (Touch ID):
+  each fetch, pull or push. `~/.config/1Password/ssh/agent.toml` (written by
+  `setup.sh`) limits the agent to the keys in the `coi` vault, so containers
+  can't ask for your personal keys.
+
+One-time setup:
+
+1. Create the containers' GitHub account, e.g. `<you>-coi` (GitHub allows one
+   machine account per person). In an org on a paid plan it takes a seat.
+2. In 1Password (`setup.sh` guides you): turn on the SSH agent, set "Ask
+   approval for each new" to "For each new request", create a vault `coi`
+   and in it an SSH key. Add its public key to the new account (Settings >
+   SSH keys). `setup.sh` then checks which account the key logs in as, and
+   stops if it's yours.
+3. For each repo, as yourself (`gh auth login`, admin of the repo):
+
+   ```bash
+   ./github-grant.sh <account> <owner>/<repo>                 # rulesets, then the invitation
+   ./github-grant.sh --team <org>/<team> <account> <owner>/<repo>
+   ```
+
+   Then accept the invitation while signed in as the container account.
+   `--check` verifies a repo without changing it. To revoke access:
+   `gh api -X DELETE repos/<owner>/<repo>/collaborators/<account>`; to cut off
+   every repo at once, delete the key in 1Password or on the account.
+
+Things to know:
+
+- The rulesets bind every non-admin, teammates included: they can no longer
+  delete or force-push branches. Put the humans in a team and pass `--team` to
+  exempt them; the container account must not be in it.
+- The 1Password prompt shows the key and the process, not the repo or the
+  operation. The rulesets are what stop a destructive push.
+- Projects cloned over HTTPS work too: the image rewrites `https://github.com/`
+  to SSH.
+
 ## Setup by hand
 
 What `setup.sh` does, if you'd rather run the steps yourself:
 
 ```bash
 brew install lima
-mkdir -p ~/coi/projects
+brew install --cask 1password
+mkdir -p ~/coi/projects ~/.config/1Password/ssh
+printf '[[ssh-keys]]\nvault = "coi"\n' > ~/.config/1Password/ssh/agent.toml   # containers get only the coi vault's keys
 limactl create --name coi ~/coi/configuration/lima.yaml
 limactl start coi
 limactl shell coi
@@ -147,7 +215,8 @@ coi build --profile rails    # and node / rust / python as needed
 coi health
 ```
 
-Then create the [Claude token](#claude-token).
+Then create the [Claude token](#claude-token) and set up
+[GitHub access](#github-access).
 
 ## Daily flow
 
@@ -164,8 +233,11 @@ coi shell --profile node        # or rust / python / base
 coi shell --resume              # continue; also: coi attach, coi list
 close                           # end the session (not `exit`)
 
-cd ~/coi/projects/<app> && git push                                 # from the Mac; no keys in the container
 ```
+
+In the container, `git push origin HEAD` pushes the current branch after you
+approve it in 1Password (`.git/config` is read-only there, so no `push -u`).
+Protected branches and branch deletion stay with you, on the Mac.
 
 The app is reachable at `http://localhost:<port>`; the ports are listed in `coi list`.
 
