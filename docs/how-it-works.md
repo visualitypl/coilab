@@ -152,7 +152,14 @@ one unprivileged system container per project (systemd, own services).
   (`internal/session/setup_ssh.go`). It doesn't depend on the Mac shell's
   `SSH_AUTH_SOCK` or on how `limactl` was started. The socket in the VM
   exists even while 1Password isn't running; `ssh-add -l` then fails with
-  "communication with agent failed". Restricted network mode allows
+  "communication with agent failed". With 1Password set to "Ask approval
+  for each new: request", every signature from a container prompted on the
+  Mac: three signatures in a row, three prompts, and nothing was remembered.
+  Listing keys (`ssh-add -l`) doesn't prompt. A denied prompt fails at once
+  with "agent refused operation" (exit 255). `agent.toml` limiting the agent
+  to the `coi` vault hid a key in Private from the Mac, the VM and the
+  container. After `limactl stop` and `start`, the forward came back by
+  itself. Restricted network mode allows
   `github.com:22`. `.git/config` is a protected (read-only) path, so
   `git push -u` and `git config` in the repo fail with "Device or resource
   busy". GitHub enforces rulesets per account, so the containers use a
