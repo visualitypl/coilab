@@ -131,7 +131,8 @@ build() {
 }
 build coi-default
 build coi-base --profile base
-for s in "${stacks[@]}"; do
+# ${a[@]+...}: macOS bash 3.2 treats an empty array as unset under set -u.
+for s in ${stacks[@]+"${stacks[@]}"}; do
   build "coi-$s" --profile "$s"
 done
 # Build containers leave firewall rules behind.
