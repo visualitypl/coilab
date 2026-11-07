@@ -26,10 +26,8 @@ and `projects/` (`lima.yaml`). You edit the configuration on the Mac.
   them for commits made in containers.
 - For GitHub access from containers (optional, skip it with
   `./setup.sh --no-1password`): a 1Password account (`setup.sh` installs the
-  app), a second GitHub account for the containers, and admin rights on the
-  repos. Private repos must be in an org on GitHub Team/Enterprise, or on a
-  personal account with GitHub Pro; public repos work on any plan. See
-  [GitHub access](#github-access).
+  app) and a second GitHub account for the containers, invited to the repos
+  you trust agents with. See [GitHub access](#github-access).
 
 ## Setup
 
@@ -69,7 +67,7 @@ Before the first run, look at what you may want to change:
 | Path | What it is |
 |---|---|
 | `setup.sh` | Sets up or repairs the VM, coi, the images and 1Password's SSH agent; pins the coi version |
-| `github-grant.sh` | Protects a GitHub repo with rulesets, then gives the containers' account push access to it |
+| `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, 1Password agent socket, `COI_CONFIG`, `SSH_AUTH_SOCK` |
@@ -111,25 +109,25 @@ rotates whenever the Mac refreshes, which kills the copy within hours.
 
 ## GitHub access
 
-Containers can fetch and push over SSH, restricted on GitHub's side:
+Containers can fetch and push over SSH, with three layers:
 
-| | Containers | You |
-|---|---|---|
-| Fetch, push to other branches | yes, after you approve each request in 1Password | yes |
-| Push to, create or force-push `main`, `master`, `staging`, `develop`, `uat`, `testing`, the default branch | rejected | yes |
-| Delete or force-push any branch | rejected | yes |
-| GitHub API (PRs, merges, settings) | no: the key is SSH only | yes |
-| Repos | only the ones you grant | yours |
+| Layer | What it does |
+|---|---|
+| A separate GitHub account, invited only to the repos you trust agents with | the key can't reach any other repo |
+| 1Password asks you (Touch ID) on every request | nothing reaches GitHub without you: each fetch, pull or push |
+| The context files | Claude says in one line what each fetch, pull or push does before running it, and never pushes to `main`, `master`, `staging`, `develop`, `uat`, `testing` or the default branch, force-pushes or deletes a branch. Guidance, not enforcement |
+
+Inside an invited repo the account has the Write role: GitHub would carry out
+a branch deletion or a push to `main` that you approve. The 1Password prompt
+shows the key and the process, not the repo or the operation, so approve only
+what Claude just announced. The key is SSH only: no GitHub API (PRs, merges,
+settings).
 
 How:
 
-- **A separate GitHub account** for the containers. GitHub applies rules per
-  account, not per key: any key or token of your own account has all your
-  rights. Commits still carry your name and email (from your git config); only
-  the push is the container account's.
-- **Rulesets on each repo** bind everyone except repo admins (and an optional
-  team), so they bind the container account. `github-grant.sh` creates them
-  before inviting the account, so it never reaches an unprotected repo.
+- **A separate GitHub account** for the containers, because a key or token on
+  your own account reaches every repo you can. Commits still carry your name
+  and email (from your git config); only the push is the container account's.
 - **The key lives only in 1Password** on the Mac. Lima exposes
   `~/.ssh/coi-agent.sock`, a link to 1Password's SSH agent, in the VM
   (`lima.yaml`), and coi forwards it into each container
@@ -151,30 +149,23 @@ One-time setup:
    the new account (signed in as that account, at
    <https://github.com/settings/ssh/new>). Last, it checks which account the
    key logs in as, and stops if it's yours.
-3. For each repo, as yourself (`gh auth login`, admin of the repo):
+3. Invite the account to each repo you trust agents with, as yourself
+   (`gh auth login`, admin of the repo), or in the repo's Settings >
+   Collaborators:
 
    ```bash
-   ./github-grant.sh <account> <owner>/<repo>                 # rulesets, then the invitation
-   ./github-grant.sh --team <org>/<team> <account> <owner>/<repo>
+   ./github-access.sh grant  <account> <owner>/<repo>...
+   ./github-access.sh revoke <account> <owner>/<repo>...
+   ./github-access.sh show   <account> <owner>/<repo>...    # read-only
    ```
 
-   Then accept the invitation while signed in as the container account.
-   `--check` verifies a repo without changing it. To revoke access:
-   `gh api -X DELETE repos/<owner>/<repo>/collaborators/<account>`; to cut off
-   every repo at once, delete the key in 1Password or on the account.
+   Accept an invitation while signed in as the container account. For repos
+   you don't administer (e.g. a client's), ask an admin to invite it; in an org
+   on a paid plan it may take a seat. To cut off every repo at once, delete the
+   key in 1Password or on the account.
 
-Things to know:
-
-- The rulesets bind every non-admin, teammates included: they can no longer
-  delete or force-push branches. Put the humans in a team and pass `--team` to
-  exempt them; the container account must not be in it.
-- The 1Password prompt shows the key and the process, not the repo or the
-  operation. The rulesets are what stop a destructive push.
-- Private repos of a personal account need GitHub Pro for rulesets; without
-  it `github-grant.sh` stops before inviting the account. Repos you don't
-  administer need their owner to run it.
-- Projects cloned over HTTPS work too: the image rewrites `https://github.com/`
-  to SSH.
+Projects cloned over HTTPS work too: the image rewrites `https://github.com/`
+to SSH.
 
 ### Without 1Password
 
@@ -260,7 +251,8 @@ close                           # end the session (not `exit`)
 
 In the container, `git push origin HEAD` pushes the current branch after you
 approve it in 1Password (`.git/config` is read-only there, so no `push -u`).
-Protected branches and branch deletion stay with you, on the Mac.
+Approve only what Claude has just announced; protected branches, force pushes
+and branch deletions are yours, from the Mac.
 
 The app is reachable at `http://localhost:<port>`; the ports are listed in `coi list`.
 

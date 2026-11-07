@@ -19,8 +19,8 @@ CLAUDE_CODE_OAUTH_TOKEN = 'cat "$(dirname "$COI_CONFIG")/../home/.claude-oauth-t
 # (lima.yaml), by default 1Password's agent limited to its "coi" vault, which
 # asks the developer to approve every use (setup.sh). With no agent behind it
 # (setup.sh --no-1password), containers simply have no key. The key belongs
-# to a separate GitHub account that rulesets restrict (github-grant.sh),
-# never to the developer's own account.
+# to a separate GitHub account, a collaborator only on the repos the
+# developer trusts agents with (github-access.sh), never to their own.
 [ssh]
 forward_agent = true
 

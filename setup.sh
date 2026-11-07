@@ -314,7 +314,7 @@ elif [ "$agent" != none ]; then
     login="$(sed -n 's/^Hi \([^!]*\)!.*/\1/p' <<<"$out")"
     if [ -n "$login" ]; then
       [ "$login" != "$me" ] ||
-        die "the key logs in as your own account ($me); containers must use a separate, restricted account"
+        die "the key logs in as your own account ($me), so containers would reach all your repos; put it on the containers' separate account"
       note "the key logs in as GitHub user '$login'"
       break
     fi
@@ -341,7 +341,7 @@ Done. Start a session:
   limactl shell $VM
   coi shell                   # rails; or --profile node|rust|python|base
 
-Before a container may push to a repo, protect it and grant the container
-account access (once per repo, as yourself):
-  ./github-grant.sh <container-account> <owner>/<repo>
+Containers reach only the repos the containers' GitHub account is invited
+to (once per repo, as yourself):
+  ./github-access.sh grant <account> <owner>/<repo>
 EOF

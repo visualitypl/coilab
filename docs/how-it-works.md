@@ -168,9 +168,17 @@ one unprivileged system container per project (systemd, own services).
   (sic) in plain text, plus a second block of hashes under the same keys;
   `setup.sh` greps the plain values. `.git/config` is a protected (read-only) path, so
   `git push -u` and `git config` in the repo fail with "Device or resource
-  busy". GitHub enforces rulesets per account, so the containers use a
-  separate account; private repos of a personal account need GitHub Pro for
-  rulesets (the API returns 403 "Upgrade to GitHub Pro").
+  busy".
+- **GitHub access model** (decided 2026-11-07): a separate GitHub account,
+  invited only to repos the developer trusts agents with, plus per-request
+  approval in 1Password. Inside those repos nothing on GitHub's side stops a
+  deletion or a push to `main`. GitHub can enforce that only with rulesets
+  (or branch protection), per repo, by its admins, on the owner's plan
+  (private repos: org Team/Enterprise or personal Pro; a free personal
+  account gets 403 "Upgrade to GitHub Pro"). Neither keys nor fine-grained
+  tokens can be limited per branch. That was too invasive for client repos,
+  so it was dropped; a ruleset script (`github-grant.sh`) is in git history
+  at 0beab66.
 
 ## Installation (what `setup.sh` handles)
 

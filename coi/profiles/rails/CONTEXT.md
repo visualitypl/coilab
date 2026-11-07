@@ -1,6 +1,6 @@
 ## Sandbox workflow
 
-- GitHub over SSH works only if `ssh-add -l` lists a key. Then each fetch, pull or push waits until the developer approves it (1Password), so batch them and never retry in a loop. Push to a feature branch with `git push origin HEAD` (`.git/config` is read-only, so no `-u`). Pushes to protected branches (main, master, staging, develop, uat, testing), force pushes and branch deletions are rejected by GitHub on purpose; report a rejection instead of working around it. If no key is listed, commit locally; the developer pushes from the host.
+- GitHub over SSH works only if `ssh-add -l` lists a key. Each fetch, pull or push then waits until the developer approves it in 1Password, which doesn't show them what it does. So right before each one, say in one line what it will do (e.g. "push branch fix-login to origin"); batch them and never retry in a loop. Push only feature branches, with `git push origin HEAD` (`.git/config` is read-only, so no `-u`). Never push to main, master, staging, develop, uat, testing or the default branch, never force-push, never delete a remote branch: GitHub would not stop it, so ask the developer instead. If no key is listed, commit locally; the developer pushes from the host.
 - Secret files (credentials keys, `.env*`, `.kamal/secrets*`) are masked on purpose. If the app needs a credential in development, say so instead of working around it.
 
 ## Rails (profile `rails`)
