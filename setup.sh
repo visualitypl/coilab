@@ -96,16 +96,23 @@ esac
 
 if [ "$agent" = 1password ]; then
 step "1Password"
-if [ ! -d "$OP_APP" ]; then
-  command -v brew >/dev/null || die "install 1Password first: https://1password.com/downloads/mac"
-  note "installing 1Password with Homebrew"
-  brew install --cask 1password
-fi
+# brew_cask <cask>: install, or reinstall when Homebrew still lists it but
+# its files are gone (e.g. the app was moved to the Trash).
+brew_cask() {
+  command -v brew >/dev/null || die "install Homebrew (https://brew.sh), or $1 by hand"
+  if brew list --cask "$1" >/dev/null 2>&1; then
+    note "reinstalling $1 with Homebrew (it's registered but missing)"
+    HOMEBREW_NO_ENV_HINTS=1 brew reinstall --cask "$1"
+  else
+    note "installing $1 with Homebrew"
+    HOMEBREW_NO_ENV_HINTS=1 brew install --cask "$1"
+  fi
+}
+[ -d "$OP_APP" ] || brew_cask 1password
+[ -d "$OP_APP" ] || die "1Password isn't in /Applications after installing it (output above)"
 # The CLI creates the vault and the key once the app lets it (op_todo below).
-if ! command -v op >/dev/null; then
-  note "installing the 1Password CLI with Homebrew"
-  brew install --cask 1password-cli
-fi
+command -v op >/dev/null || brew_cask 1password-cli
+command -v op >/dev/null || die "the 1Password CLI (op) isn't on PATH after installing it (output above)"
 # The agent is shared with every container, so it may offer only the keys in
 # the "coi" vault. Without this file it offers every SSH key in the default
 # vault, personal ones included.
@@ -236,8 +243,11 @@ op_setting() { grep -Fq "\"$1\": $2" "$OP_SETTINGS"; }
 # itself once the CLI can reach the app.
 op_todo() {
   if ! pgrep -xq 1Password; then
-    open -a 1Password
-    echo "Sign in to 1Password, which just opened (or create an account there)."
+    if open "$OP_APP" 2>/dev/null; then
+      echo "Sign in to 1Password, which just opened (or create an account there)."
+    else
+      echo "Open 1Password ($OP_APP) and sign in (or create an account there)."
+    fi
     return
   fi
   if [ -f "$OP_SETTINGS" ]; then
