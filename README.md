@@ -72,7 +72,7 @@ Before the first run, look at what you may want to change:
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, 1Password agent socket, `COI_CONFIG`, `SSH_AUTH_SOCK` |
 | `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, SSH agent forwarding, monitoring, secret masks |
-| `coi/profiles/base/` | `coi-base` image (coi-default + jq + GitHub host keys + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
+| `coi/profiles/base/` | `coi-base` image (coi-default + jq + GitHub host keys + git SSH wrapper + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
 | `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
 | `coi/profiles/node/` | `coi-node` image: standalone pnpm; ports 3000 and 5173 |
 | `coi/profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
@@ -119,9 +119,13 @@ Containers can fetch and push over SSH, with three layers:
 
 Inside an invited repo the account has the Write role: GitHub would carry out
 a branch deletion or a push to `main` that you approve. The 1Password prompt
-shows the key and the process, not the repo or the operation, so approve only
-what Claude just announced. The key is SSH only: no GitHub API (PRs, merges,
-settings).
+shows only "ssh" and the key, not the repo or the operation. So while it
+waits, the coi session's status line (tmux) shows what git is doing, e.g.
+`GitHub push: owner/repo  (git push origin HEAD) - approve in 1Password?`,
+then whether it worked. Approve only what you expect; Deny makes git fail
+cleanly. The status line is information, not protection: something in the
+container could call `ssh` directly. The key is SSH only: no GitHub API (PRs,
+merges, settings).
 
 How:
 

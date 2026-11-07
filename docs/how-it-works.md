@@ -169,6 +169,15 @@ one unprivileged system container per project (systemd, own services).
   `setup.sh` greps the plain values. `.git/config` is a protected (read-only) path, so
   `git push -u` and `git config` in the repo fail with "Device or resource
   busy".
+- **What a 1Password prompt is for** (2026-11-08): the prompt shows only
+  "ssh" and the key; SSH carries nothing about the git operation. coi-base
+  sets `core.sshCommand` in `/etc/gitconfig` to `/usr/local/bin/coi-git-ssh`,
+  which reads git's remote command (`git-upload-pack` = fetch/pull,
+  `git-receive-pack` = push, plus the repo) and the parent `git` command line
+  (`ps`), shows them with `tmux display-message` (coi runs Claude in the tmux
+  session `coi-<container>`, so `$TMUX` is set) and on stderr, then the
+  result. Verified in a container: parsing, stderr line, exit code kept. Only
+  git's SSH calls go through it; a direct `ssh` call bypasses it.
 - **GitHub access model** (decided 2026-11-07): a separate GitHub account,
   invited only to repos the developer trusts agents with, plus per-request
   approval in 1Password. Inside those repos nothing on GitHub's side stops a

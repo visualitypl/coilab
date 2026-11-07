@@ -18,6 +18,41 @@ grep -q '^github.com ssh-ed25519 ' /etc/ssh/ssh_known_hosts
 # Projects cloned over HTTPS have no credentials in the container; use SSH.
 git config --system url."git@github.com:".insteadOf "https://github.com/"
 
+# The 1Password approval prompt on the Mac shows only "ssh" and the key, not
+# what git is doing. git runs this wrapper instead of ssh: it shows the
+# operation, repo and git command in the coi session's tmux status line (and
+# on stderr) while the prompt waits, then the result. Information only:
+# anything in the container could still call ssh directly.
+apt-get install -y -qq procps tmux
+cat > /usr/local/bin/coi-git-ssh <<'GITSSH'
+#!/usr/bin/env bash
+# git's SSH command (core.sshCommand in /etc/gitconfig); see coi-base build.sh.
+remote_cmd="${*: -1}"   # e.g. git-receive-pack 'owner/repo.git'
+case "$remote_cmd" in
+  git-receive-pack*) op=push ;;
+  git-upload-pack*) op=fetch ;;
+  git-upload-archive*) op=archive ;;
+  *) exec ssh "$@" ;;
+esac
+repo="${remote_cmd#* }"; repo="${repo//\'/}"; repo="${repo#/}"; repo="${repo%.git}"
+git_cmd="$(ps -o args= -p "$PPID" 2>/dev/null | cut -c1-80)"
+show() { # milliseconds (0: until a key is pressed), message
+  [ -z "${TMUX:-}" ] || tmux display-message -d "$1" "$2" 2>/dev/null || true
+}
+msg="GitHub $op: $repo${git_cmd:+  ($git_cmd)}"
+show 0 "$msg - approve in 1Password?"
+echo "coi: $msg - waiting for approval in 1Password" >&2
+ssh "$@"; rc=$?
+if [ "$rc" -eq 0 ]; then
+  show 5000 "$msg - done"
+else
+  show 15000 "$msg - failed or denied (exit $rc)"
+fi
+exit "$rc"
+GITSSH
+chmod 755 /usr/local/bin/coi-git-ssh
+git config --system core.sshCommand /usr/local/bin/coi-git-ssh
+
 # Claude Code status line, referenced by statusLine in
 # home/.claude/settings.json.
 cat > /usr/local/bin/claude-statusline <<'STATUSLINE'
