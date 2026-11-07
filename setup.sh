@@ -244,29 +244,35 @@ op_setting() { grep -Fq "\"$1\": $2" "$OP_SETTINGS"; }
 op_todo() {
   if ! pgrep -xq 1Password; then
     if open "$OP_APP" 2>/dev/null; then
-      echo "Sign in to 1Password, which just opened (or create an account there)."
+      echo "Step 1 of 4, in the 1Password app (it just opened): sign in, or create an account."
     else
-      echo "Open 1Password ($OP_APP) and sign in (or create an account there)."
+      echo "Step 1 of 4: open 1Password ($OP_APP) and sign in, or create an account."
     fi
     return
   fi
   if [ -f "$OP_SETTINGS" ]; then
     op_setting sshAgent.enabled true || {
-      echo "In 1Password (signed in): Developer (sidebar) > SSH Agent > \"Set up the SSH Agent\"."
-      echo "  Choose \"Use Key Names\". When it offers to change ~/.ssh/config, close that"
-      echo "  dialog with X, neither copy nor edit: your own ssh would log in to GitHub"
-      echo "  as the containers' account."
+      echo "Step 2 of 4, in the 1Password app: turn on its SSH agent."
+      echo "  1. Sign in, if you haven't yet."
+      echo "  2. In the sidebar, click Developer, then SSH Agent, then \"Set up the SSH Agent\"."
+      echo "  3. Asked about key names: click \"Use Key Names\"."
+      echo "  4. Asked to change ~/.ssh/config: close that dialog with the X. Don't copy"
+      echo "     or edit; your own ssh would then log in to GitHub as the containers' account."
       return
     }
     op_setting sshAgent.sshAuthorizatonModel '"request"' || {
-      echo "In 1Password: Settings > Developer > Advanced: set \"Ask approval for each new\""
-      echo "  to \"request\", so every use of the key asks you."
+      echo "Step 3 of 4, in the 1Password app: make it ask on every use of the key."
+      echo "  1. Menu bar: 1Password > Settings... (Cmd-,), then the Developer tab."
+      echo "  2. Under Advanced, set \"Ask approval for each new\" to \"request\"."
       return
     }
   fi
   [ -n "$(op account list 2>/dev/null)" ] || {
-    echo "In 1Password: Settings > Developer: turn on \"Integrate with 1Password CLI\"."
-    echo "  setup.sh then creates the \"$OP_VAULT\" vault and the key; approve its requests."
+    echo "Step 4 of 4, in the 1Password app: let this script use the 1Password CLI."
+    echo "  1. Menu bar: 1Password > Settings... (Cmd-,), then the Developer tab."
+    echo "  2. Turn on \"Integrate with 1Password CLI\"."
+    echo "  Then press Enter here: the script creates the vault \"$OP_VAULT\" with the SSH key"
+    echo "  \"$OP_KEY_TITLE\" in it by itself. Approve 1Password's prompt; create nothing by hand."
     return
   }
   if ! op vault get "$OP_VAULT" >/dev/null 2>&1; then
@@ -330,14 +336,20 @@ elif [ "$agent" != none ]; then
     fi
     if [[ "$out" == *"Permission denied"* ]] && [ "$(count_lines "$keys")" -eq 1 ]; then
       printf '%s' "$keys" | pbcopy
-      note "GitHub doesn't know the key yet. Its public key is in your clipboard."
-      note "Add it to the containers' GitHub account, NOT to yours: sign in as that"
-      note "account (e.g. in a private window) at https://github.com/settings/ssh/new"
-      note "(README, \"GitHub access\": one-time setup)."
+      note ""
+      note "Last step, on GitHub: add the key to the containers' GitHub account."
+      note "The key is ready in 1Password; there's nothing more to do there. GitHub"
+      note "doesn't know it yet. Its public half (safe to share) is in your clipboard."
+      note "  1. In a private browser window, sign in to GitHub as the containers'"
+      note "     account, not your own (create it first if needed: https://github.com/signup)."
+      note "  2. Open https://github.com/settings/ssh/new"
+      note "  3. Title: coi. Key type: Authentication Key. Key: paste (Cmd-V)."
+      note "     Click \"Add SSH key\"."
+      note "Never add it to your own account: containers would reach all your repos."
     else
       note "GitHub didn't accept the key: $out"
     fi
-    read -rp "    Press Enter to check again (Ctrl-C to finish later): " _
+    read -rp "    Press Enter when it's added, to check again (Ctrl-C to finish later): " _
   done
 fi
 
