@@ -34,9 +34,19 @@ OP_KEY_TITLE="coi GitHub"
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
-die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+die() {
+  printf '\n\033[31mSetup stopped:\033[0m %s\n' "$1" >&2
+  shift
+  local line
+  for line in "$@"; do printf '    %s\n' "$line" >&2; done
+  exit 1
+}
 vm() { limactl shell --workdir / "$VM" -- "$@"; }
 vm_running() { [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null)" = "Running" ]; }
+# Waits for Enter; the text says what the user should have done first.
+pause() { read -rp "    $1 (Ctrl-C stops setup; run it again to continue): " _; }
+# Things that still need the user after this run; listed at the end.
+pending=()
 
 stacks=()
 profiles_given=false
@@ -46,37 +56,50 @@ for arg in "$@"; do
     --no-1password) use_1password=false ;;
     base) profiles_given=true ;;
     rails|node|rust|python) profiles_given=true; stacks+=("$arg") ;;
-    *) die "unknown argument '$arg' (expected: --no-1password, base ${ALL_STACKS[*]})" ;;
+    *) die "unknown option '$arg'." \
+         "./setup.sh                 builds every stack (${ALL_STACKS[*]})" \
+         "./setup.sh rails node      builds only these stacks" \
+         "./setup.sh base            builds the base images only" \
+         "add --no-1password         to give containers no GitHub access" ;;
   esac
 done
 $profiles_given || stacks=("${ALL_STACKS[@]}")
 
 step "Checking the Mac"
-[ "$(uname -s)" = "Darwin" ] || die "this setup is for macOS"
-[ "$(uname -m)" = "arm64" ] || die "this setup is for Apple Silicon (lima.yaml uses vz and an arm64 image)"
+[ "$(uname -s)" = "Darwin" ] || die "this setup is for macOS."
+[ "$(uname -m)" = "arm64" ] || die "this setup needs a Mac with Apple Silicon; Intel Macs aren't supported."
 # lima.yaml mounts ~/coi/configuration/{coi,home} and ~/coi/projects.
 [ "$REPO" = "$HOME/coi/configuration" ] ||
-  die "clone this repo to ~/coi/configuration (it is at $REPO); lima.yaml mounts that path"
+  die "this repository must be at ~/coi/configuration (it is at $REPO)." \
+      "The Linux VM reads its configuration from that path. Move or clone it there," \
+      "then run ./setup.sh from there."
 git_name="$(git config --global user.name || true)"
 git_email="$(git config --global user.email || true)"
 [ -n "$git_name" ] && [ -n "$git_email" ] ||
-  die "set git config --global user.name and user.email on the Mac; coi uses them for commits in containers"
+  die "set your git name and email on the Mac first; commits made in containers use them:" \
+      "  git config --global user.name \"Your Name\"" \
+      "  git config --global user.email \"you@example.com\"" \
+      "Then run ./setup.sh again."
 if ! command -v limactl >/dev/null; then
-  command -v brew >/dev/null || die "install Lima first: https://lima-vm.io/docs/installation/"
-  note "installing Lima with Homebrew"
+  command -v brew >/dev/null ||
+    die "install Lima, which runs the Linux VM: https://lima-vm.io/docs/installation/" \
+        "(or Homebrew, https://brew.sh, and setup installs Lima), then run ./setup.sh again."
+  note "Installing Lima (runs the Linux VM) with Homebrew."
   brew install lima
 fi
 mkdir -p "$PROJECTS"
-note "ok: $(limactl --version), projects in $PROJECTS"
+note "Lima $(limactl --version | awk '{print $NF}') is installed. Put project clones in $PROJECTS."
 
-step "SSH agent for containers"
+step "GitHub access for containers"
 # lima.yaml forwards $AGENT_LINK into the VM and coi forwards it into every
 # container. By default it's 1Password's agent, which asks for approval on
 # every use; "none" (a dangling link) means no GitHub access from containers.
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 agent_target="$(readlink "$AGENT_LINK" 2>/dev/null || true)"
 [ -n "$agent_target" ] || [ ! -e "$AGENT_LINK" ] ||
-  die "$AGENT_LINK exists and isn't a link; move it away and re-run"
+  die "$AGENT_LINK exists but isn't a symbolic link." \
+      "Setup uses that path to connect containers to an SSH agent. Check what the file" \
+      "is, rename it, then run ./setup.sh again."
 if ! $use_1password && { [ -z "$agent_target" ] || [ "$agent_target" = "$OP_SOCK" ]; }; then
   agent_target=none
   ln -sfn none "$AGENT_LINK"
@@ -85,71 +108,86 @@ elif [ -z "$agent_target" ]; then
   ln -sfn "$OP_SOCK" "$AGENT_LINK"
 fi
 case "$agent_target" in
-  "$OP_SOCK") agent=1password; note "1Password" ;;
+  "$OP_SOCK") agent=1password
+    note "Containers will use an SSH key kept in 1Password, and 1Password will ask you"
+    note "to approve every use. The app setup comes at the end of this run." ;;
   none) agent=none
-    note "none: containers have no GitHub access; push from the Mac."
-    note "For 1Password later: rm $AGENT_LINK && ./setup.sh" ;;
+    note "Off: containers can't reach GitHub; you push from the Mac."
+    note "To turn on 1Password later: rm $AGENT_LINK && ./setup.sh" ;;
   *) agent=custom
-    note "your own agent at $agent_target (left as it is)."
-    note "Containers can use every key it offers; never one of your own GitHub account." ;;
+    note "Containers use your own SSH agent at $agent_target (left as it is)."
+    note "They can use every key it holds, so it should hold only the key of the"
+    note "containers' GitHub account." ;;
 esac
 
 if [ "$agent" = 1password ]; then
-step "1Password"
-# brew_cask <cask>: install, or reinstall when Homebrew still lists it but
-# its files are gone (e.g. the app was moved to the Trash).
-brew_cask() {
-  command -v brew >/dev/null || die "install Homebrew (https://brew.sh), or $1 by hand"
-  if brew list --cask "$1" >/dev/null 2>&1; then
-    note "reinstalling $1 with Homebrew (it's registered but missing)"
-    HOMEBREW_NO_ENV_HINTS=1 brew reinstall --cask "$1"
-  else
-    note "installing $1 with Homebrew"
-    HOMEBREW_NO_ENV_HINTS=1 brew install --cask "$1"
-  fi
-}
-[ -d "$OP_APP" ] || brew_cask 1password
-[ -d "$OP_APP" ] || die "1Password isn't in /Applications after installing it (output above)"
-# The CLI creates the vault and the key once the app lets it (op_todo below).
-command -v op >/dev/null || brew_cask 1password-cli
-command -v op >/dev/null || die "the 1Password CLI (op) isn't on PATH after installing it (output above)"
-# The agent is shared with every container, so it may offer only the keys in
-# the "coi" vault. Without this file it offers every SSH key in the default
-# vault, personal ones included.
-if [ ! -e "$OP_AGENT_TOML" ]; then
-  mkdir -p "$(dirname "$OP_AGENT_TOML")"
-  cat > "$OP_AGENT_TOML" <<EOF
+  step "Installing 1Password"
+  # brew_cask <cask> <name>: install, or reinstall when Homebrew still lists
+  # it but its files are gone (e.g. the app was moved to the Trash).
+  brew_cask() {
+    command -v brew >/dev/null ||
+      die "Homebrew is needed to install $2: https://brew.sh (or install $2 yourself)," \
+          "then run ./setup.sh again."
+    if brew list --cask "$1" >/dev/null 2>&1; then
+      note "Reinstalling $2: Homebrew lists it, but its files are missing."
+      HOMEBREW_NO_ENV_HINTS=1 brew reinstall --cask "$1"
+    else
+      note "Installing $2 with Homebrew."
+      HOMEBREW_NO_ENV_HINTS=1 brew install --cask "$1"
+    fi
+  }
+  [ -d "$OP_APP" ] || brew_cask 1password "the 1Password app"
+  [ -d "$OP_APP" ] ||
+    die "the installation finished, but $OP_APP isn't there." \
+        "Check the Homebrew output above, then run ./setup.sh again."
+  # The CLI creates the vault and the key once the app lets it (op_todo below).
+  command -v op >/dev/null || brew_cask 1password-cli "the 1Password command-line tool (op)"
+  command -v op >/dev/null ||
+    die "the installation finished, but this terminal can't find 'op'," \
+        "the 1Password command-line tool. Check the Homebrew output above."
+  # The agent is shared with every container, so it may offer only the keys in
+  # the "coi" vault. Without this file it offers every SSH key in the default
+  # vault, personal ones included.
+  if [ ! -e "$OP_AGENT_TOML" ]; then
+    mkdir -p "$(dirname "$OP_AGENT_TOML")"
+    cat > "$OP_AGENT_TOML" <<EOF
 # Written by ~/coi/configuration/setup.sh. coi containers can use every key
 # this agent offers, so it offers only the keys in the "$OP_VAULT" vault.
 [[ssh-keys]]
 vault = "$OP_VAULT"
 EOF
-  note "wrote $OP_AGENT_TOML (only the \"$OP_VAULT\" vault)"
-elif ! grep -qx "vault = \"$OP_VAULT\"" "$OP_AGENT_TOML"; then
-  note "WARNING: $OP_AGENT_TOML exists and doesn't name the \"$OP_VAULT\" vault."
-  note "Containers can use every key it offers; limit it to [[ssh-keys]] vault = \"$OP_VAULT\"."
-fi
-note "ok: $OP_APP, $(op --version | sed 's/^/op /')"
+    note "Wrote $OP_AGENT_TOML: 1Password will offer only the keys"
+    note "in a vault named \"$OP_VAULT\", so containers never see your other SSH keys."
+  elif ! grep -qx "vault = \"$OP_VAULT\"" "$OP_AGENT_TOML"; then
+    note "WARNING: $OP_AGENT_TOML exists and doesn't name the \"$OP_VAULT\" vault."
+    note "Containers can use every key it lets 1Password offer. Review it; this entry"
+    note "limits 1Password to the \"$OP_VAULT\" vault:  [[ssh-keys]]  vault = \"$OP_VAULT\""
+    pending+=("Review $OP_AGENT_TOML: containers can use every key it allows.")
+  fi
+  note "Installed: the 1Password app and its command-line tool ($(op --version))."
 fi
 
-step "Lima VM '$VM'"
+step "Starting the Linux VM '$VM' (Lima)"
 if ! limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
   limactl create --name "$VM" --tty=false "$REPO/lima.yaml"
 fi
 vm_running || limactl start "$VM"
-note "running"
+note "The VM is running."
 
-step "coi $COI_VERSION"
+step "Installing coi $COI_VERSION in the VM"
 installed="$(vm bash -c 'command -v coi >/dev/null && coi version | head -1' || true)"
 upgraded=false
 if [[ "$installed" != *" $COI_VERSION"* ]]; then
-  note "installing (was: ${installed:-not installed})"
+  note "Installing coi, which manages the development containers (was: ${installed:-not installed})."
   # The installer exits non-zero on a fresh Lima VM, where Incus init fails;
   # the next step finishes that part.
   vm bash -c "curl -fsSL https://raw.githubusercontent.com/mensfeld/code-on-incus/$COI_VERSION/install.sh -o /tmp/coi-install.sh &&
     NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=$COI_VERSION bash /tmp/coi-install.sh" || true
   upgraded=true
-  vm test -x /usr/local/bin/coi || die "the coi installer failed (output above); fix the cause and re-run ./setup.sh"
+  vm test -x /usr/local/bin/coi ||
+    die "the coi installer failed; see its output above." \
+        "If it says 'Could not resolve host: pkgs.zabbly.com', see README.md, \"Setup\"." \
+        "Then run ./setup.sh again."
 fi
 # install.sh doesn't check the binary against the release's checksums.txt.
 vm bash -c "set -e
@@ -157,12 +195,14 @@ vm bash -c "set -e
   actual=\$(sha256sum /usr/local/bin/coi | cut -d' ' -f1)
   if [ -z \"\$expected\" ] || [ \"\$expected\" != \"\$actual\" ]; then
     sudo rm -f /usr/local/bin/coi
-    echo 'checksum mismatch: removed /usr/local/bin/coi' >&2
+    echo 'Could not verify the coi program; removed /usr/local/bin/coi from the VM.' >&2
     exit 1
-  fi" || die "the coi binary doesn't match checksums.txt for $COI_VERSION"
-note "$(vm coi version | head -1), checksum ok"
+  fi" ||
+  die "coi doesn't match the published checksums for $COI_VERSION, or they couldn't be" \
+      "downloaded. Check the output above, then run ./setup.sh again."
+note "$(vm coi version | head -1) is installed; its checksum matches the release."
 
-step "Incus network and storage"
+step "Container networking and storage (Incus)"
 # On a fresh Lima VM the installer fails with "Failed to automatically find
 # an unused IPv4 subnet" and leaves the default profile without devices.
 devices="$(vm sudo incus profile device list default)"
@@ -173,40 +213,46 @@ if ! grep -qx eth0 <<<"$devices"; then
 fi
 if ! grep -qx root <<<"$devices"; then
   vm sudo incus storage show btrfs-pool >/dev/null 2>&1 ||
-    die "Incus storage pool 'btrfs-pool' is missing; re-run the coi installer in the VM"
+    die "the container storage 'btrfs-pool' is missing in the VM." \
+        "Repair the coi installation (README.md, \"Setup by hand\"), then run ./setup.sh again."
   vm sudo incus profile device add default root disk pool=btrfs-pool path=/
 fi
-note "ok"
+note "Networking and storage are configured."
 
-step "incus-admin group"
+step "Permission to manage containers"
 if ! vm id -nG | grep -qw incus-admin; then
   # The group applies to new logins only after a VM restart.
   [ -z "$(vm sudo incus list --format csv --columns n)" ] ||
-    die "containers exist in the VM; restart it yourself (limactl stop $VM && limactl start $VM) and re-run"
-  note "restarting the VM"
+    die "the VM needs a restart to apply this permission, but it has containers." \
+        "When you can stop them, run on the Mac:" \
+        "  limactl stop $VM && limactl start $VM" \
+        "Then run ./setup.sh again."
+  note "Restarting the VM to apply it."
   limactl stop "$VM"
   limactl start "$VM"
 fi
-note "ok"
+note "Your VM user can manage containers."
 
-step "Git identity in the VM"
+step "Name and email for commits in containers"
 [ "$(vm git config --global user.name || true)" = "$git_name" ] || vm git config --global user.name "$git_name"
 [ "$(vm git config --global user.email || true)" = "$git_email" ] || vm git config --global user.email "$git_email"
-note "$git_name <$git_email>"
+note "$git_name <$git_email> (from your Mac's git config)"
 
-step "coi health fixes"
+step "coi's automatic repairs"
 # Adds the passwordless sudo rules coi needs for network isolation.
 vm coi health --fix >/dev/null 2>&1 || true
-note "done"
+note "Done; the final check at the end shows anything left."
 
-step "Images"
+step "Container images"
+note "Images are the starting point of each container. The first run builds them"
+note "(20-30 minutes, no input needed); later runs keep them."
 build() {
   local image="$1"; shift
   if [ "$upgraded" = true ] || ! vm incus image info "$image" >/dev/null 2>&1; then
-    note "building $image"
+    note "Building $image."
     vm coi build --force "$@"
   else
-    note "$image exists"
+    note "Keeping $image."
   fi
 }
 build coi-default
@@ -218,20 +264,25 @@ done
 # Build containers leave firewall rules behind.
 vm coi clean --orphans --force >/dev/null 2>&1 || true
 
-step "Claude token"
+step "Claude sign-in for containers"
 if [ -s "$TOKEN_FILE" ]; then
-  note "home/.claude-oauth-token exists (created $(stat -f %Sm -t %Y-%m-%d "$TOKEN_FILE"), valid for one year)"
+  note "Using the saved token in home/.claude-oauth-token, created"
+  note "$(stat -f %Sm -t %Y-%m-%d "$TOKEN_FILE"). Tokens last one year; replace it sooner if sessions"
+  note "stop signing in (README, \"Claude token\")."
 elif [ -t 0 ]; then
-  note "Sessions need a long-lived token. In another terminal, run:"
+  note "Containers need a Claude token to start sessions. Keep this terminal open,"
+  note "and in another terminal on the Mac run:"
   note "  claude setup-token"
-  note "(Claude Code on the Mac, signed in to your Claude plan). Paste the token here;"
-  note "it isn't shown or sent anywhere, only saved to home/.claude-oauth-token."
-  read -rsp "    token: " token; echo
-  [ -n "$token" ] || die "no token entered; re-run ./setup.sh to try again"
+  note "(Claude Code, signed in to your Claude plan). It opens the browser, then prints"
+  note "a token. Copy it, come back here, paste it and press Enter. Nothing is shown"
+  note "while you paste. It's saved to home/.claude-oauth-token for the containers."
+  read -rsp "    Paste the token, then press Enter: " token; echo
+  [ -n "$token" ] || die "no token was entered. Run ./setup.sh again to try again."
   (umask 077 && printf '%s\n' "$token" > "$TOKEN_FILE")
-  note "saved"
+  note "Saved."
 else
-  note "MISSING: sessions won't start until you create it (README, \"Claude token\")"
+  note "Missing, and this run can't ask for it (no terminal input)."
+  pending+=("Claude token: run ./setup.sh in a terminal, or see README.md, \"Claude token\".")
 fi
 
 agent_keys() { SSH_AUTH_SOCK="$AGENT_LINK" ssh-add -L 2>/dev/null || true; }
@@ -243,127 +294,205 @@ op_setting() { grep -Fq "\"$1\": $2" "$OP_SETTINGS"; }
 # itself once the CLI can reach the app.
 op_todo() {
   if ! pgrep -xq 1Password; then
+    echo "Step 1 of 4: sign in to 1Password"
     if open "$OP_APP" 2>/dev/null; then
-      echo "Step 1 of 4, in the 1Password app (it just opened): sign in, or create an account."
+      echo "  The 1Password app just opened. Sign in, or create an account if you have none."
     else
-      echo "Step 1 of 4: open 1Password ($OP_APP) and sign in, or create an account."
+      echo "  Open 1Password from Applications. Sign in, or create an account if you have none."
     fi
+    echo "  The containers' SSH key will be kept in this account."
+    echo "  When you see your vaults, come back here."
     return
   fi
   if [ -f "$OP_SETTINGS" ]; then
     op_setting sshAgent.enabled true || {
-      echo "Step 2 of 4, in the 1Password app: turn on its SSH agent."
-      echo "  1. Sign in, if you haven't yet."
-      echo "  2. In the sidebar, click Developer, then SSH Agent, then \"Set up the SSH Agent\"."
-      echo "  3. Asked about key names: click \"Use Key Names\"."
-      echo "  4. Asked to change ~/.ssh/config: close that dialog with the X. Don't copy"
-      echo "     or edit; your own ssh would then log in to GitHub as the containers' account."
+      echo "Step 2 of 4: turn on 1Password's SSH agent"
+      echo "  It lets containers use the key without the key ever leaving 1Password."
+      echo "  In the 1Password app (signed in):"
+      echo "  1. In the sidebar, click Developer, then SSH Agent."
+      echo "  2. Click \"Set up the SSH Agent\"."
+      echo "  3. Asked about key names: click \"Use Key Names\" (prompts then name the key)."
+      echo "  4. Shown a snippet for ~/.ssh/config: close that dialog with the X."
+      echo "     Don't copy it or let it edit the file: setup connects the containers"
+      echo "     itself, and that change would make your own ssh on the Mac use 1Password."
       return
     }
     op_setting sshAgent.sshAuthorizatonModel '"request"' || {
-      echo "Step 3 of 4, in the 1Password app: make it ask on every use of the key."
-      echo "  1. Menu bar: 1Password > Settings... (Cmd-,), then the Developer tab."
-      echo "  2. Under Advanced, set \"Ask approval for each new\" to \"request\"."
+      echo "Step 3 of 4: make 1Password ask before every use of the key"
+      echo "  Then nothing reaches GitHub from a container without your Touch ID."
+      echo "  1. In the Mac menu bar: 1Password > Settings... (or Cmd-,)."
+      echo "  2. Open the Developer tab and find the Advanced section."
+      echo "  3. Set \"Ask approval for each new\" to \"request\"."
       return
     }
   fi
   [ -n "$(op account list 2>/dev/null)" ] || {
-    echo "Step 4 of 4, in the 1Password app: let this script use the 1Password CLI."
-    echo "  1. Menu bar: 1Password > Settings... (Cmd-,), then the Developer tab."
-    echo "  2. Turn on \"Integrate with 1Password CLI\"."
-    echo "  Then press Enter here: the script creates the vault \"$OP_VAULT\" with the SSH key"
-    echo "  \"$OP_KEY_TITLE\" in it by itself. Approve 1Password's prompt; create nothing by hand."
+    echo "Step 4 of 4: let setup create the key for you"
+    echo "  Setup creates a vault \"$OP_VAULT\" with an SSH key \"$OP_KEY_TITLE\" in it, using"
+    echo "  1Password's command-line tool (op). The app has to allow that tool once:"
+    echo "  1. In the Mac menu bar: 1Password > Settings... (or Cmd-,)."
+    echo "  2. Open the Developer tab and turn on \"Integrate with 1Password CLI\"."
+    echo "     (In some versions it's in the sidebar instead: Developer > View CLI.)"
+    echo "  3. Come back here and press Enter. 1Password then asks you to allow"
+    echo "     access (Touch ID); approve it, and setup creates the vault and the key."
+    echo "  Don't create the vault or the key yourself."
     return
   }
   if ! op vault get "$OP_VAULT" >/dev/null 2>&1; then
-    op vault create "$OP_VAULT" --icon wrench >/dev/null ||
-      { echo "Couldn't create the \"$OP_VAULT\" vault; create it in 1Password (keep it unshared)."; return; }
-    note "created the \"$OP_VAULT\" vault (keep it unshared)" >&2
+    op vault create "$OP_VAULT" --icon wrench >/dev/null || {
+      echo "Setup couldn't create the \"$OP_VAULT\" vault (error above)."
+      echo "  Create it yourself in 1Password: a vault named \"$OP_VAULT\", shared with nobody."
+      return
+    }
+    note "Created the vault \"$OP_VAULT\" in 1Password. Don't share it with anyone." >&2
   fi
   local items vault_keys
-  items="$(op item list --vault "$OP_VAULT" --categories "SSH Key" --format json)" ||
-    { echo "Couldn't list the \"$OP_VAULT\" vault with the 1Password CLI (error above)."; return; }
-  vault_keys="$(grep -c '"id": "' <<<"$items" || true)"
+  items="$(op item list --vault "$OP_VAULT" --categories "SSH Key" --format json)" || {
+    echo "Setup couldn't read the \"$OP_VAULT\" vault (error above)."
+    echo "  Unlock 1Password and approve its request, if it shows one."
+    return
+  }
+  # One "title" per item ("id" also appears in each item's vault object).
+  vault_keys="$(grep -c '"title":' <<<"$items" || true)"
   if [ "$vault_keys" -eq 0 ]; then
     op item create --category ssh --ssh-generate-key ed25519 --vault "$OP_VAULT" \
-      --title "$OP_KEY_TITLE" >/dev/null ||
-      { echo "Couldn't create the key; in the \"$OP_VAULT\" vault: New Item > SSH Key > Generate (Ed25519)."; return; }
-    note "generated the \"$OP_KEY_TITLE\" key (Ed25519) in the \"$OP_VAULT\" vault" >&2
+      --title "$OP_KEY_TITLE" >/dev/null || {
+      echo "Setup couldn't create the SSH key (error above). Create it yourself:"
+      echo "  in 1Password, open the \"$OP_VAULT\" vault, New Item > SSH Key > Generate a New Key,"
+      echo "  type Ed25519, title \"$OP_KEY_TITLE\"."
+      return
+    }
+    note "Created the SSH key \"$OP_KEY_TITLE\" in the \"$OP_VAULT\" vault." >&2
     vault_keys=1
     sleep 2   # the agent picks up new keys asynchronously
   fi
   local offered
   offered="$(count_lines "$(agent_keys)")"
   if [ "$offered" -gt "$vault_keys" ]; then
-    echo "1Password's agent offers $offered keys but the \"$OP_VAULT\" vault has $vault_keys: it hasn't"
-    echo "  applied $OP_AGENT_TOML. Quit 1Password (Cmd-Q), open it again and unlock it."
+    echo "1Password offers $offered SSH keys, but the \"$OP_VAULT\" vault has $vault_keys."
+    echo "  It hasn't loaded $OP_AGENT_TOML yet, which limits it to that vault."
+    echo "  Quit 1Password (Cmd-Q), open it again and unlock it."
   elif [ "$offered" -lt "$vault_keys" ]; then
-    echo "1Password's agent doesn't offer the \"$OP_VAULT\" keys yet: unlock 1Password."
+    echo "1Password doesn't offer the key yet. Unlock 1Password."
   fi
 }
 
-step "GitHub key"
+step "Containers' SSH key for GitHub"
 case "$agent" in
-  none) note "skipped (no agent for containers)" ;;
+  none) note "Skipped: GitHub access for containers is off." ;;
+  custom) note "Using the keys of your own SSH agent." ;;
   1password)
+    note "Two parts: first a few settings in the 1Password app, after which setup"
+    note "creates the key there; then you register that key on GitHub. Setup shows"
+    note "only what's left to do, so steps it finds done are skipped."
     while todo="$(op_todo)"; [ -n "$todo" ]; do
+      echo
       printf '%s\n' "$todo" | sed 's/^/    /'
       [ -t 0 ] || break
-      read -rp "    Press Enter when done (Ctrl-C to finish later): " _
-    done ;;
+      pause "Press Enter when done"
+    done
+    if [ -z "$todo" ]; then
+      echo
+      note "1Password part done: the key is ready."
+    else
+      pending+=("1Password: finish the step above (run ./setup.sh again in a terminal).")
+    fi ;;
 esac
 keys="$(agent_keys)"
-if [ "$agent" != none ] && [ -z "$keys" ]; then
-  note "MISSING: the agent offers no key, so containers have no GitHub access (README, \"GitHub access\")"
-elif [ "$agent" != none ]; then
-  note "public key(s) offered to containers:"
-  printf '%s\n' "$keys" | sed 's/^/      /'
-  [ "$(count_lines "$keys")" -eq 1 ] ||
-    note "WARNING: more than one key; containers can use each of them"
+if [ "$agent" = 1password ] && [ -n "$todo" ]; then
+  :   # the GitHub check needs the 1Password steps done first
+elif [ "$agent" = custom ] && [ -z "$keys" ]; then
+  pending+=("Containers' SSH key: your agent at $agent_target holds no key.")
+elif [ -n "$keys" ]; then
+  [ "$(count_lines "$keys")" -eq 1 ] || {
+    note "WARNING: containers can use each of these keys:"
+    printf '%s\n' "$keys" | sed 's/^/      /'
+  }
   vm ssh-add -l >/dev/null 2>&1 ||
-    die "the VM can't reach the agent; restart the VM (limactl stop $VM && limactl start $VM) and re-run"
-  note "the VM reaches the agent"
+    die "the VM can't reach the SSH agent on the Mac. Restart the VM, on the Mac:" \
+        "  limactl stop $VM && limactl start $VM" \
+        "Then run ./setup.sh again."
   me="$(gh api user --jq .login 2>/dev/null || true)"
+  login=""
   while [ -t 0 ]; do
-    note "Checking which GitHub account the key logs in as; approve the request."
+    echo
+    note "Checking which GitHub account the key belongs to (no code is fetched or pushed)."
+    [ "$agent" != 1password ] || note "Approve 1Password's request for \"$OP_KEY_TITLE\"."
     out="$(vm ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -T git@github.com 2>&1 || true)"
     login="$(sed -n 's/^Hi \([^!]*\)!.*/\1/p' <<<"$out")"
     if [ -n "$login" ]; then
       [ "$login" != "$me" ] ||
-        die "the key logs in as your own account ($me), so containers would reach all your repos; put it on the containers' separate account"
-      note "the key logs in as GitHub user '$login'"
+        die "the key belongs to your own GitHub account ($me)." \
+            "Containers would reach every repo you can. On GitHub, remove it from your" \
+            "account (Settings > SSH and GPG keys), add it to the containers' account" \
+            "instead, then run ./setup.sh again."
+      note "GitHub knows the key as the account '$login'."
+      if [ -z "$me" ]; then
+        note "Setup couldn't compare it with your own account: the GitHub CLI isn't"
+        note "signed in (gh auth login). Make sure '$login' isn't your own account."
+      fi
       break
     fi
     if [[ "$out" == *"Permission denied"* ]] && [ "$(count_lines "$keys")" -eq 1 ]; then
       printf '%s' "$keys" | pbcopy
-      note ""
-      note "Last step, on GitHub: add the key to the containers' GitHub account."
-      note "The key is ready in 1Password; there's nothing more to do there. GitHub"
-      note "doesn't know it yet. Its public half (safe to share) is in your clipboard."
-      note "  1. In a private browser window, sign in to GitHub as the containers'"
-      note "     account, not your own (create it first if needed: https://github.com/signup)."
+      note "GitHub doesn't know the key yet. Register it on GitHub:"
+      echo
+      note "The key itself stays in 1Password; there's nothing more to do there. GitHub"
+      note "needs only its public half, which setup has copied to your clipboard."
+      note "  1. Open a private browser window and sign in to GitHub as the containers'"
+      note "     account, e.g. <your-name>-coi. Not your own account. No such account"
+      note "     yet? Create one at https://github.com/signup"
       note "  2. Open https://github.com/settings/ssh/new"
-      note "  3. Title: coi. Key type: Authentication Key. Key: paste (Cmd-V)."
-      note "     Click \"Add SSH key\"."
-      note "Never add it to your own account: containers would reach all your repos."
+      note "  3. Title: coi. Key type: Authentication Key. Key: paste it (Cmd-V)."
+      note "  4. Click \"Add SSH key\"."
+      note "On your own account the key would reach every repo you can; that's why"
+      note "containers get their own account."
+      pause "Press Enter once GitHub shows the key, to check again"
     else
-      note "GitHub didn't accept the key: $out"
+      note "GitHub didn't accept the connection:"
+      note "  $out"
+      pause "Press Enter to try again"
     fi
-    read -rp "    Press Enter when it's added, to check again (Ctrl-C to finish later): " _
   done
+  [ -n "$login" ] ||
+    pending+=("Containers' SSH key: not confirmed on GitHub yet (run ./setup.sh again in a terminal).")
 fi
 
-step "coi health"
-vm coi health 2>/dev/null | grep -E '\[(FAIL|WARN)\]|^STATUS: ' || true
+step "Final check (coi health)"
+health="$(vm coi health 2>/dev/null || true)"
+problems="$(grep -E '\[(FAIL|WARN)\]' <<<"$health" || true)"
+if [ -n "$problems" ]; then
+  printf '%s\n' "$problems" | sed 's/^ */    /'
+  pending+=("coi health reports the problems above (limactl shell $VM coi health).")
+else
+  note "No problems found."
+fi
 
+echo
+if [ ${#pending[@]} -gt 0 ]; then
+  printf '\033[1mSetup finished, but these still need you:\033[0m\n'
+  for p in "${pending[@]}"; do note "- $p"; done
+else
+  printf '\033[1mSetup finished. Everything is ready.\033[0m\n'
+fi
+echo
+echo "Next, on the Mac:"
+if [ "$agent" != none ]; then
+  cat <<EOF
+  1. Give the containers' GitHub account access to each repo you trust agents with.
+     You need admin rights on the repo and the GitHub CLI signed in as yourself
+     (brew install gh; gh auth login). From ~/coi/configuration:
+       ./github-access.sh grant <containers-account> <owner>/<repo>
+     Then accept the invitation on GitHub, signed in as the containers' account.
+     Not an admin? Ask one to invite that account to the repo.
+  2. Start a session in a clone of the project:
+EOF
+else
+  echo "  Start a session in a clone of the project:"
+fi
 cat <<EOF
-
-Done. Start a session:
-  cd ~/coi/projects/<app>     # a clone of your project
-  limactl shell $VM
-  coi shell                   # rails; or --profile node|rust|python|base
-
-Containers reach only the repos the containers' GitHub account is invited
-to (once per repo, as yourself):
-  ./github-access.sh grant <account> <owner>/<repo>
+       cd ~/coi/projects/<project>
+       limactl shell $VM          # you're now in the Linux VM
+       coi shell                  # Rails; other stacks: coi shell --profile node
+                                  # (or rust, python, base)
 EOF
