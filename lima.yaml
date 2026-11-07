@@ -28,12 +28,13 @@ mounts:
   - location: "~/coi/projects"
     writable: true
 
-# 1Password's SSH agent on the Mac, exposed in the VM as a socket. coi
-# forwards it into every container ([ssh] forward_agent in coi/config.toml).
-# The keys stay in 1Password, which asks the developer to approve each use.
+# The SSH agent for containers: ~/.ssh/coi-agent.sock on the Mac, a link
+# setup.sh points at 1Password's agent (or at nothing with --no-1password; or
+# at another agent, set by hand). Exposed in the VM, from where coi forwards
+# it into every container ([ssh] forward_agent in coi/config.toml).
 portForwards:
-  - guestSocket: "{{.Home}}/.ssh/1password-agent.sock"
-    hostSocket: "{{.Home}}/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+  - guestSocket: "{{.Home}}/.ssh/coi-agent.sock"
+    hostSocket: "{{.Home}}/.ssh/coi-agent.sock"
     reverse: true
 
 # Environment for every login in the VM. Set here rather than in `env:`,
@@ -41,8 +42,8 @@ portForwards:
 # - COI_CONFIG: the trusted coi config; profiles are read from profiles/ next
 #   to it (internal/config/defaults.go, GetProfileParentDirs). {{.User}} is
 #   the Mac user, so this is the mount above at its Mac path.
-# - SSH_AUTH_SOCK: the 1Password socket above ({{.Home}} is the VM home
-#   here); coi forwards the agent this names.
+# - SSH_AUTH_SOCK: the agent socket above ({{.Home}} is the VM home here);
+#   coi forwards the agent this names.
 provision:
   - mode: system
     script: |
@@ -54,7 +55,7 @@ provision:
         echo "$1=$2" >> /etc/environment
       }
       set_env COI_CONFIG "/Users/{{.User}}/coi/configuration/coi/config.toml"
-      set_env SSH_AUTH_SOCK "{{.Home}}/.ssh/1password-agent.sock"
+      set_env SSH_AUTH_SOCK "{{.Home}}/.ssh/coi-agent.sock"
 
 # We use Incus inside the guest; skip Lima's containerd provisioning entirely.
 containerd:

@@ -144,9 +144,10 @@ one unprivileged system container per project (systemd, own services).
   survives (checked with `jq .projects ~/.claude.json` in a container). The
   container is the trust boundary anyway: coi runs Claude in bypass mode.
 
-- **GitHub access** (2026-11-06): 1Password's SSH agent socket on the Mac
-  reaches the VM through a Lima reverse socket forward (`portForwards` with
-  `reverse: true`) at `~/.ssh/1password-agent.sock`; `/etc/environment` sets
+- **GitHub access** (2026-11-06): `~/.ssh/coi-agent.sock` on the Mac, a
+  symlink to 1Password's SSH agent socket, reaches the VM through a Lima
+  reverse socket forward (`portForwards` with `reverse: true`; Lima follows
+  the symlink) at `~/.ssh/coi-agent.sock`; `/etc/environment` sets
   `SSH_AUTH_SOCK` to it, and coi (`[ssh] forward_agent`) adds an Incus proxy
   device for it at `/tmp/ssh-agent.sock` in the container
   (`internal/session/setup_ssh.go`). It doesn't depend on the Mac shell's
@@ -159,8 +160,13 @@ one unprivileged system container per project (systemd, own services).
   with "agent refused operation" (exit 255). `agent.toml` limiting the agent
   to the `coi` vault hid a key in Private from the Mac, the VM and the
   container. After `limactl stop` and `start`, the forward came back by
-  itself. Restricted network mode allows
-  `github.com:22`. `.git/config` is a protected (read-only) path, so
+  itself. With the link pointing at `none` (`--no-1password`), sessions
+  start normally, `ssh-add -l` fails and `ssh git@github.com` gets
+  "Permission denied (publickey)". Restricted network mode allows
+  `github.com:22`. 1Password's `settings.json` (in its group container) holds
+  `"sshAgent.enabled": true` and `"sshAgent.sshAuthorizatonModel": "request"`
+  (sic) in plain text, plus a second block of hashes under the same keys;
+  `setup.sh` greps the plain values. `.git/config` is a protected (read-only) path, so
   `git push -u` and `git config` in the repo fail with "Device or resource
   busy". GitHub enforces rulesets per account, so the containers use a
   separate account; private repos of a personal account need GitHub Pro for

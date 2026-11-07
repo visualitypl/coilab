@@ -15,11 +15,12 @@ profile = "rails"            # bare `coi shell`; other stacks: --profile node|ru
 [defaults.env_commands]
 CLAUDE_CODE_OAUTH_TOKEN = 'cat "$(dirname "$COI_CONFIG")/../home/.claude-oauth-token"'
 
-# GitHub access: the VM's SSH_AUTH_SOCK is 1Password's agent on the Mac
-# (lima.yaml), limited to the keys in its "coi" vault (agent.toml, written
-# by setup.sh). Every use needs the developer's approval in 1Password.
-# The key belongs to a separate GitHub account that rulesets restrict
-# (github-grant.sh), never to the developer's own account.
+# GitHub access: the VM's SSH_AUTH_SOCK is ~/.ssh/coi-agent.sock on the Mac
+# (lima.yaml), by default 1Password's agent limited to its "coi" vault, which
+# asks the developer to approve every use (setup.sh). With no agent behind it
+# (setup.sh --no-1password), containers simply have no key. The key belongs
+# to a separate GitHub account that rulesets restrict (github-grant.sh),
+# never to the developer's own account.
 [ssh]
 forward_agent = true
 

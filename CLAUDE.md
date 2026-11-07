@@ -39,6 +39,7 @@ setup or remember how to use it. `README.md` covers setup and daily use;
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
 | `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` |
 | `github-grant.sh` | — | rulesets on a GitHub repo, then push access for the containers' account (README, "GitHub access") |
+| `~/.ssh/coi-agent.sock` | `<VM home>/.ssh/coi-agent.sock` (`SSH_AUTH_SOCK`) | link to the SSH agent containers use: 1Password's (default), `none` (`setup.sh --no-1password`), or another agent set by hand |
 | `~/.config/1Password/ssh/agent.toml` | — | limits 1Password's agent, which every container reaches, to the `coi` vault |
 | `CLAUDE.md`, `README.md`, `docs/` | — | not visible to the VM or containers |
 
@@ -53,7 +54,7 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 | `home/.claude/settings.json`, `home/.claude.json` | Copied at the next session start |
 | A profile's `build.sh` or `[container.build]` | `limactl shell coi -- coi build --force --profile <name>` (without `--force` an existing image is kept). A change to `base` needs every stack image rebuilt after it. Existing containers keep their old image: `coi list`, then `coi shutdown <container>` (deletes it, including gems and DB) |
 | New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README and to `ALL_STACKS` and the profile `case` in `setup.sh` |
-| `lima.yaml` (mounts, env, CPU/RAM) | Edit the file, then apply the same change to the live VM: `limactl stop coi && limactl edit coi --set '<yq expr>' && limactl start coi`. Stopping the VM stops all containers; ask first |
+| `lima.yaml` (mounts, env, CPU/RAM) | Edit the file, then apply the same change to the live VM: `limactl stop coi && limactl edit coi --set '<yq expr>' && limactl start coi`. Stopping the VM stops all containers; ask first. `limactl edit` can't `load()` files; change a provision script with `.provision[0].script \|= sub("old", "new")` |
 | Claude token expired/revoked | The developer runs `claude setup-token` in their own terminal and saves it to `home/.claude-oauth-token` (README, or `./setup.sh` prompts for it when the file is missing). Not through you: the token would land in the transcript |
 | GitHub key or account for containers | Done by the developer in 1Password and on GitHub, never through you. Repo access: they run `./github-grant.sh <account> <owner>/<repo>` (creates rulesets and invites the account; it changes GitHub, so don't run it without being asked; `--check` is read-only). Containers must never use the developer's own account: GitHub enforces rules per account |
 | coi upgrade | Read the CHANGELOG between versions, change `COI_VERSION` in `setup.sh` and run `./setup.sh` (it installs, verifies the checksum and rebuilds every image it builds; pass no args for all), update the version in README ("Setup by hand") and docs |

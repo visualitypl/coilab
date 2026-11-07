@@ -24,10 +24,12 @@ and `projects/` (`lima.yaml`). You edit the configuration on the Mac.
   session token (`claude setup-token`).
 - `git config --global user.name` and `user.email` set on the Mac. coi uses
   them for commits made in containers.
-- For GitHub access from containers (optional): a 1Password account
-  (`setup.sh` installs the app), a second GitHub account for the containers,
-  and admin rights on the repos, which must be on GitHub Team/Enterprise (org)
-  or Pro (personal account). See [GitHub access](#github-access).
+- For GitHub access from containers (optional, skip it with
+  `./setup.sh --no-1password`): a 1Password account (`setup.sh` installs the
+  app), a second GitHub account for the containers, and admin rights on the
+  repos. Private repos must be in an org on GitHub Team/Enterprise, or on a
+  personal account with GitHub Pro; public repos work on any plan. See
+  [GitHub access](#github-access).
 
 ## Setup
 
@@ -39,7 +41,7 @@ cd ~/coi/configuration
 
 `setup.sh` takes 20–30 minutes on the first run, mostly for image builds. At
 the end it asks for the Claude token (see [Claude token](#claude-token)) and
-walks you through the GitHub key in 1Password (see
+walks you through the GitHub key in 1Password, one step at a time (see
 [GitHub access](#github-access)).
 You can re-run it at any time: it skips what's done, so it also finishes an
 interrupted setup.
@@ -128,8 +130,9 @@ How:
 - **Rulesets on each repo** bind everyone except repo admins (and an optional
   team), so they bind the container account. `github-grant.sh` creates them
   before inviting the account, so it never reaches an unprotected repo.
-- **The key lives only in 1Password** on the Mac. Lima exposes 1Password's SSH
-  agent in the VM (`lima.yaml`), and coi forwards it into each container
+- **The key lives only in 1Password** on the Mac. Lima exposes
+  `~/.ssh/coi-agent.sock`, a link to 1Password's SSH agent, in the VM
+  (`lima.yaml`), and coi forwards it into each container
   (`[ssh] forward_agent`). 1Password asks you on every request (Touch ID):
   each fetch, pull or push. `~/.config/1Password/ssh/agent.toml` (written by
   `setup.sh`) limits the agent to the keys in the `coi` vault, so containers
@@ -139,11 +142,15 @@ One-time setup:
 
 1. Create the containers' GitHub account, e.g. `<you>-coi` (GitHub allows one
    machine account per person). In an org on a paid plan it takes a seat.
-2. In 1Password (`setup.sh` guides you): turn on the SSH agent, set "Ask
-   approval for each new" to "For each new request", create a vault `coi`
-   and in it an SSH key. Add its public key to the new account (Settings >
-   SSH keys). `setup.sh` then checks which account the key logs in as, and
-   stops if it's yours.
+2. Run `./setup.sh` in a terminal. It opens 1Password and tells you, one at a
+   time, the steps only you can do in the app: sign in, set up the SSH agent
+   (choose "Use Key Names", and close the `~/.ssh/config` dialog with X), set
+   "Ask approval for each new" to "request", and turn on "Integrate with
+   1Password CLI". Then it creates the `coi` vault and an Ed25519 key in it,
+   copies the public key to the clipboard and waits until you've added it to
+   the new account (signed in as that account, at
+   <https://github.com/settings/ssh/new>). Last, it checks which account the
+   key logs in as, and stops if it's yours.
 3. For each repo, as yourself (`gh auth login`, admin of the repo):
 
    ```bash
@@ -163,8 +170,23 @@ Things to know:
   exempt them; the container account must not be in it.
 - The 1Password prompt shows the key and the process, not the repo or the
   operation. The rulesets are what stop a destructive push.
+- Private repos of a personal account need GitHub Pro for rulesets; without
+  it `github-grant.sh` stops before inviting the account. Repos you don't
+  administer need their owner to run it.
 - Projects cloned over HTTPS work too: the image rewrites `https://github.com/`
   to SSH.
+
+### Without 1Password
+
+`./setup.sh --no-1password` points `~/.ssh/coi-agent.sock` at nothing:
+containers get no key and you push from the Mac. It also works later; to
+switch to 1Password afterwards, `rm ~/.ssh/coi-agent.sock && ./setup.sh`.
+
+To use another SSH agent (Bitwarden, Secretive, a plain `ssh-agent`), point
+the link at its socket: `ln -sfn <agent socket> ~/.ssh/coi-agent.sock`.
+`setup.sh` leaves such a link alone and still checks which account the key
+logs in as. Containers can use every key that agent offers, so it should hold
+only the containers' key, never one of your own account.
 
 ## Setup by hand
 
@@ -172,9 +194,10 @@ What `setup.sh` does, if you'd rather run the steps yourself:
 
 ```bash
 brew install lima
-brew install --cask 1password
+brew install --cask 1password 1password-cli                # skip both for no GitHub access
 mkdir -p ~/coi/projects ~/.config/1Password/ssh
 printf '[[ssh-keys]]\nvault = "coi"\n' > ~/.config/1Password/ssh/agent.toml   # containers get only the coi vault's keys
+ln -sfn "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ~/.ssh/coi-agent.sock   # or: ln -sfn none ...
 limactl create --name coi ~/coi/configuration/lima.yaml
 limactl start coi
 limactl shell coi
