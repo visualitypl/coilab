@@ -120,10 +120,10 @@ Containers can fetch and push over SSH, with three layers:
 Inside an invited repo the account has the Write role: GitHub would carry out
 a branch deletion or a push to `main` that you approve. The 1Password prompt
 shows only "ssh" and the key, not the repo or the operation. So while it
-waits, the coi session's status line (tmux) shows what git is doing, e.g.
-`GitHub push: owner/repo  (git push origin HEAD) - approve in 1Password?`,
-then whether it worked. Approve only what you expect; Deny makes git fail
-cleanly. The status line is information, not protection: something in the
+waits, a popup in the coi session (tmux) shows what git wants to do, e.g.
+"git wants to PUSH to owner/repo, command: git push origin HEAD"; the status
+line then shows whether it worked. Approve only what you expect; Deny makes
+git fail cleanly. The status line is information, not protection: something in the
 container could call `ssh` directly. The key is SSH only: no GitHub API (PRs,
 merges, settings).
 
@@ -168,8 +168,10 @@ One-time setup:
    on a paid plan it may take a seat. To cut off every repo at once, delete the
    key in 1Password or on the account.
 
-Projects cloned over HTTPS work too: the image rewrites `https://github.com/`
-to SSH.
+Fetching public repos goes over HTTPS without the key, so it never prompts;
+that includes Claude Code updating its plugin marketplaces. Pushes to
+`https://github.com/` remotes are rewritten to SSH. Private repos need an SSH
+remote (`git@github.com:...`) to be fetched in a container.
 
 ### Without 1Password
 

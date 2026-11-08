@@ -174,10 +174,24 @@ one unprivileged system container per project (systemd, own services).
   sets `core.sshCommand` in `/etc/gitconfig` to `/usr/local/bin/coi-git-ssh`,
   which reads git's remote command (`git-upload-pack` = fetch/pull,
   `git-receive-pack` = push, plus the repo) and the parent `git` command line
-  (`ps`), shows them with `tmux display-message` (coi runs Claude in the tmux
-  session `coi-<container>`, so `$TMUX` is set) and on stderr, then the
-  result. Verified in a container: parsing, stderr line, exit code kept. Only
-  git's SSH calls go through it; a direct `ssh` call bypasses it.
+  (`ps`), shows them in a `tmux display-popup` (coi runs Claude in the tmux
+  session `coi-<container>`, so `$TMUX` is set) and on stderr, closes the
+  popup when ssh returns and shows the result with `display-message`. Its
+  stdin/stdout are git's protocol channel, so every tmux call is detached from
+  them. Verified in a container: parsing, stderr line, exit code kept, no hang
+  without a tmux client, data passes through after an approval. Only git's
+  SSH calls go through it; a direct `ssh` call bypasses it. A status-line
+  message alone (first version) was too fleeting to rely on.
+- **Fetch over HTTPS, push over SSH** (2026-11-08): with `insteadOf` (all
+  traffic over SSH), Claude Code's plugin marketplace updates at session start
+  needed the key and raised a 1Password prompt. `pushInsteadOf` keeps public
+  fetches anonymous over HTTPS. That wasn't enough: for GitHub `owner/repo`
+  plugin sources Claude Code first probes `ssh -T git@github.com` itself
+  (seen in the coi audit log as connections to github.com:22, and with a
+  logging fake `ssh`), bypassing git and the wrapper, and uses HTTPS only when
+  the probe fails. `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` (env in
+  `home/.claude/settings.json`, documented in Claude Code's env-vars page)
+  removes the probe; marketplaces still clone over HTTPS.
 - **GitHub access model** (decided 2026-11-07): a separate GitHub account,
   invited only to repos the developer trusts agents with, plus per-request
   approval in 1Password. Inside those repos nothing on GitHub's side stops a

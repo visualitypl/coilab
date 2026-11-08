@@ -16,6 +16,9 @@
     }
   },
   "disableClaudeAiConnectors": true,
+  "env": {
+    "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1"
+  },
   "statusLine": {
     "type": "command",
     "command": "/usr/local/bin/claude-statusline",

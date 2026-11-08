@@ -12,17 +12,20 @@ apt-get install -y -qq jq git openssh-client curl
 # GitHub over SSH, through the 1Password agent coi forwards into the
 # container. Host keys come from GitHub's API over HTTPS, so the first
 # connection needs no trust-on-first-use prompt.
-curl -fsSL https://api.github.com/meta |
+curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors https://api.github.com/meta |
   jq -r '.ssh_keys[] | "github.com " + .' > /etc/ssh/ssh_known_hosts
 grep -q '^github.com ssh-ed25519 ' /etc/ssh/ssh_known_hosts
-# Projects cloned over HTTPS have no credentials in the container; use SSH.
-git config --system url."git@github.com:".insteadOf "https://github.com/"
+# Pushes to https://github.com/ remotes go over SSH (no credentials for HTTPS
+# here). Fetches stay on HTTPS: public repos (Claude Code's plugin
+# marketplaces, gems from GitHub) need no key, so they cause no 1Password
+# prompt. Private repos need an SSH remote (git@github.com:...) to fetch.
+git config --system url."git@github.com:".pushInsteadOf "https://github.com/"
 
 # The 1Password approval prompt on the Mac shows only "ssh" and the key, not
-# what git is doing. git runs this wrapper instead of ssh: it shows the
-# operation, repo and git command in the coi session's tmux status line (and
-# on stderr) while the prompt waits, then the result. Information only:
-# anything in the container could still call ssh directly.
+# what git is doing. git runs this wrapper instead of ssh: while the prompt
+# waits, it shows the operation, repo and git command in a popup in the coi
+# session (tmux), and on stderr; then the result in the status line.
+# Information only: anything in the container could still call ssh directly.
 apt-get install -y -qq procps tmux
 cat > /usr/local/bin/coi-git-ssh <<'GITSSH'
 #!/usr/bin/env bash
@@ -35,18 +38,31 @@ case "$remote_cmd" in
   *) exec ssh "$@" ;;
 esac
 repo="${remote_cmd#* }"; repo="${repo//\'/}"; repo="${repo#/}"; repo="${repo%.git}"
-git_cmd="$(ps -o args= -p "$PPID" 2>/dev/null | cut -c1-80)"
-show() { # milliseconds (0: until a key is pressed), message
-  [ -z "${TMUX:-}" ] || tmux display-message -d "$1" "$2" 2>/dev/null || true
-}
-msg="GitHub $op: $repo${git_cmd:+  ($git_cmd)}"
-show 0 "$msg - approve in 1Password?"
-echo "coi: $msg - waiting for approval in 1Password" >&2
+git_cmd="$(ps -o args= -p "$PPID" 2>/dev/null | cut -c1-70)"
+case "$op" in
+  push) what="PUSH to" ;;
+  fetch) what="FETCH (clone/fetch/pull) from" ;;
+  *) what="download an archive of" ;;
+esac
+echo "coi: git wants to $what $repo${git_cmd:+ ($git_cmd)} - waiting for approval in 1Password" >&2
+# stdin/stdout are git's channel to GitHub: tmux must never touch them.
+tm() { tmux "$@" </dev/null >/dev/null 2>&1; }
+popup=false
+if [ -n "${TMUX:-}" ]; then
+  shown_cmd="${git_cmd//\'/}"
+  # Stays open until ssh returns (closed below), at most 5 minutes.
+  tm display-popup -x C -y C -w 74 -h 8 -T " GitHub request " -E \
+    "printf ' git wants to %s\n %s\n\n command: %s\n\n Approve in 1Password only if you expect this.\n Deny makes git fail; nothing is sent.\n' '$what' '$repo' '$shown_cmd'; sleep 300" &
+  popup=true
+fi
 ssh "$@"; rc=$?
-if [ "$rc" -eq 0 ]; then
-  show 5000 "$msg - done"
-else
-  show 15000 "$msg - failed or denied (exit $rc)"
+if $popup; then
+  tm display-popup -C || true
+  if [ "$rc" -eq 0 ]; then
+    tm display-message -d 8000 "GitHub $op $repo: done" || true
+  else
+    tm display-message -d 15000 "GitHub $op $repo: failed or denied (exit $rc)" || true
+  fi
 fi
 exit "$rc"
 GITSSH
