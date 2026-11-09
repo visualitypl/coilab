@@ -97,6 +97,7 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | Path | What it is |
 |---|---|
 | `setup.sh` | Sets up or repairs the VM, coi, the images and 1Password's SSH agent; pins the coi version |
+| `mac/coi.sh` | The `coi` command on the Mac: runs coi in the VM, in the current folder (see "Daily flow") |
 | `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
@@ -233,6 +234,7 @@ brew install --cask 1password 1password-cli                # skip both for no Gi
 mkdir -p ~/coi/projects ~/.config/1Password/ssh
 printf '[[ssh-keys]]\nvault = "coi"\n' > ~/.config/1Password/ssh/agent.toml   # containers get only the coi vault's keys
 ln -sfn "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ~/.ssh/coi-agent.sock   # or: ln -sfn none ...
+echo '[ -f "$HOME/coi/configuration/mac/coi.sh" ] && . "$HOME/coi/configuration/mac/coi.sh"' >> ~/.zshrc   # the coi command on the Mac
 limactl create --name coi --disk 280 ~/coi/configuration/lima.yaml   # pool size + 30 GiB
 limactl start coi
 limactl shell coi
@@ -296,15 +298,20 @@ git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = em
                                 # (masks hide files, not git history: a secret ever committed is readable there)
 echo ".codex/" >> .git/info/exclude                                 # coi placeholder
 
-limactl shell --workdir "$PWD" coi -- coi shell    # rails (default)
-limactl shell --workdir "$PWD" coi -- coi shell --profile node   # another installed stack (./setup.sh --add-stack node adds it)
-                                # always --workdir: without it, Lima opens the VM home
-                                # when the folder isn't visible there, and coi then uses
-                                # the VM home as the workspace; with it, Lima fails instead
+coi shell                       # rails (default)
+coi shell --profile node        # another installed stack (./setup.sh --add-stack node adds it)
 coi shell --resume              # continue; also: coi attach, coi list
 close                           # end the session (not `exit`)
 
 ```
+
+`coi` on the Mac is a shell function (`mac/coi.sh`, loaded from `~/.zshrc`
+by `setup.sh`; in bash, add `. ~/coi/configuration/mac/coi.sh` to
+`~/.bashrc`). It runs `limactl shell --workdir "$PWD" coi -- coi …`: coi in
+the VM, in the same folder. `coi shell` and `coi run` start only from a
+folder in `~/coi/projects`, the only one the VM sees; anywhere else coi
+would take some other folder as the workspace. Commands like `coi list` work
+from anywhere.
 
 In the container, `git push origin HEAD` pushes the current branch after you
 approve it in 1Password (`.git/config` is read-only there, so no `push -u`).

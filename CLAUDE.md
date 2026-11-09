@@ -38,6 +38,7 @@ setup or remember how to use it. `README.md` covers setup and daily use;
 | `~/coi/projects/` | same path, rw | workspaces, mounted as `/workspace` |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
 | `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` |
+| `mac/coi.sh` | — | `coi` shell function on the Mac (sourced from `~/.zshrc`, added by `setup.sh`): runs `coi` in the VM in the current folder; refuses `shell`/`run` outside `~/coi/projects` |
 | `github-access.sh` | — | invites the containers' GitHub account to a repo, or removes it (README, "GitHub access") |
 | `~/.ssh/coi-agent.sock` | `<VM home>/.ssh/coi-agent.sock` (`SSH_AUTH_SOCK`) | link to the SSH agent containers use: 1Password's (default), `none` (`setup.sh --no-1password`), or another agent set by hand |
 | `~/.config/1Password/ssh/agent.toml` | — | limits 1Password's agent, which every container reaches, to the `coi` vault |

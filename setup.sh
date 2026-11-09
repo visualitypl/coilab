@@ -201,6 +201,15 @@ fi
 mkdir -p "$PROJECTS"
 note "Lima $(limactl --version | awk '{print $NF}') is installed. Put project clones in $PROJECTS."
 
+# The `coi` command on the Mac (mac/coi.sh): runs coi in the VM, in the
+# current folder. Loaded only while the file exists.
+if ! grep -qsF 'coi/configuration/mac/coi.sh' "$HOME/.zshrc"; then
+  # shellcheck disable=SC2016  # written literally, expanded by zsh later
+  printf '\n%s\n' '[ -f "$HOME/coi/configuration/mac/coi.sh" ] && . "$HOME/coi/configuration/mac/coi.sh"   # coi command (coi configuration)' >> "$HOME/.zshrc"
+  note "Added a 'coi' command to ~/.zshrc (from mac/coi.sh): in a project folder,"
+  note "'coi shell' starts a session in the VM. It works in terminals opened from now on."
+fi
+
 step "GitHub access for containers"
 # lima.yaml forwards $AGENT_LINK into the VM and coi forwards it into every
 # container. By default it's 1Password's agent, which asks for approval on
@@ -792,8 +801,8 @@ fi
 cat <<EOF
        git clone git@github.com:<owner>/<project>.git ~/coi/projects/<project>
        cd ~/coi/projects/<project>
-       limactl shell --workdir "\$PWD" $VM -- coi shell
-                                  # Rails; another installed stack: add --profile <stack>
+       coi shell                  # Rails; another installed stack: add --profile <stack>
+     In a new terminal ('coi' runs coi in the VM; this one doesn't know it yet).
      Projects must be in ~/coi/projects: the VM sees no other folder.
      Installed stacks: ${wanted[*]:-none}. Add more: ./setup.sh --add-stack <stack>
 EOF
