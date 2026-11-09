@@ -51,6 +51,13 @@ vm() { limactl shell --workdir / "$VM" -- "$@"; }
 vm_running() { [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null)" = "Running" ]; }
 # Waits for Enter; the text says what the user should have done first.
 pause() { read -rp "    $1 (Ctrl-C stops setup; run it again to continue): " _; }
+# Like pause, for steps that can wait: typing "later" returns 1, and setup
+# goes on without the step (listed at the end; the next run asks again).
+pause_or_later() {
+  local answer
+  read -rp "    $1, or type 'later' to skip this for now: " answer
+  [ "$answer" != later ]
+}
 # Things that still need the user after this run; listed at the end.
 pending=()
 
@@ -656,13 +663,13 @@ case "$agent" in
       echo
       printf '%s\n' "$todo" | sed 's/^/    /'
       [ -t 0 ] || break
-      pause "Press Enter when done"
+      pause_or_later "Press Enter when done" || break
     done
     if [ -z "$todo" ]; then
       echo
       note "1Password part done: the key is ready."
     else
-      pending+=("1Password: finish the step above (run ./setup.sh again in a terminal).")
+      pending+=("1Password: not finished, so containers can't reach GitHub yet. Everything else works. To finish: ./setup.sh")
     fi ;;
 esac
 keys="$(agent_keys)"
@@ -714,15 +721,15 @@ elif [ -n "$keys" ]; then
       note "  4. Click \"Add SSH key\"."
       note "On your own account the key would reach every repo you can; that's why"
       note "containers get their own account."
-      pause "Press Enter once GitHub shows the key, to check again"
+      pause_or_later "Press Enter once GitHub shows the key, to check again" || break
     else
       note "GitHub didn't accept the connection:"
       note "  $out"
-      pause "Press Enter to try again"
+      pause_or_later "Press Enter to try again" || break
     fi
   done
   [ -n "$login" ] ||
-    pending+=("Containers' SSH key: not confirmed on GitHub yet (run ./setup.sh again in a terminal).")
+    pending+=("GitHub access for containers: the key isn't confirmed on GitHub, so containers can't reach GitHub yet. Everything else works. To finish: ./setup.sh")
 fi
 
 step "Test session"
