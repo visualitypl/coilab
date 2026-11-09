@@ -323,5 +323,10 @@ their old image until `coi shutdown <container>`.
 - A project can't select its profile: `.coi/config.toml` in a repo is
   untrusted and the default-profile selector is ignored there. Pass
   `--profile` explicitly.
+- For a repo you don't trust, use coi's built-in `coi shell --profile
+  hardened`: coi's own image (none of the stacks here), an ephemeral
+  container, no Docker and fewer kernel syscalls (`reduce_kernel_surface`),
+  and `database.yml` masked. The stack profiles keep coi's default (Docker
+  available).
 - Never `nohup` a dev server; without a TTY watchers exit (the context files
   tell Claude to use a tmux window).
