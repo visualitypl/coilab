@@ -18,31 +18,35 @@ and `projects/` (`lima.yaml`). You edit the configuration on the Mac.
 
 - An Apple Silicon Mac. The VM takes 6 CPUs, 6 GiB RAM and up to 70 GiB of
   disk (`lima.yaml`), and the images take about 8 GiB.
-- [Homebrew](https://brew.sh), or [Lima](https://lima-vm.io) installed
-  some other way.
-- A Claude Pro/Max plan and Claude Code on the Mac, once, to create the
-  session token (`claude setup-token`).
-- `git config --global user.name` and `user.email` set on the Mac. coi uses
-  them for commits made in containers.
+- A Claude Pro/Max plan, for the token containers sign in with.
 - For GitHub access from containers (optional, skip it with
-  `./setup.sh --no-1password`): a 1Password account (`setup.sh` installs the
-  app) and a second GitHub account for the containers, invited to the repos
-  you trust agents with. See [GitHub access](#github-access).
+  `./setup.sh --no-1password`): a 1Password account and a second GitHub
+  account for the containers, invited to the repos you trust agents with. See
+  [GitHub access](#github-access).
+
+`setup.sh` checks and installs the rest, asking you where it must: Apple's
+Command Line Tools (git), Homebrew (asks for your Mac password), your git
+name and email, Lima, 1Password with its command-line tool, the GitHub CLI
+signed in as you, and Claude Code (to create the token).
 
 ## Setup
 
 ```bash
+xcode-select --install                         # only if git is missing; then wait for it
 git clone <this repo> ~/coi/configuration      # this exact path: lima.yaml mounts it
 cd ~/coi/configuration
 ./setup.sh                                     # or: ./setup.sh rails node  (only these stacks)
 ```
 
-`setup.sh` takes 20–30 minutes on the first run, mostly for image builds. At
-the end it asks for the Claude token (see [Claude token](#claude-token)) and
-walks you through the GitHub key in 1Password, one step at a time (see
-[GitHub access](#github-access)).
-You can re-run it at any time: it skips what's done, so it also finishes an
-interrupted setup.
+Run it in a terminal: it asks for input along the way. Cloned somewhere else,
+it clones itself to `~/coi/configuration` and continues from there.
+`setup.sh` takes 20–30 minutes on the first run, mostly for image builds,
+which need no input. At the end it asks for the Claude token (see
+[Claude token](#claude-token)), signs in the GitHub CLI and walks you through
+the GitHub key in 1Password, one step at a time (see
+[GitHub access](#github-access)). It ends with a list of anything still
+missing. You can re-run it at any time: it skips what's done, so it also
+finishes an interrupted setup.
 
 If the coi installer fails with `Could not resolve host: pkgs.zabbly.com`
 (where it gets Incus), your network's DNS is failing for that name; the VM
@@ -190,7 +194,11 @@ only the containers' key, never one of your own account.
 What `setup.sh` does, if you'd rather run the steps yourself:
 
 ```bash
-brew install lima
+xcode-select --install                                     # if git is missing
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # if brew is missing
+git config --global user.name "Your Name"; git config --global user.email "you@example.com"
+brew install lima gh && gh auth login                      # gh: as yourself
+brew install --cask claude-code                            # for claude setup-token
 brew install --cask 1password 1password-cli                # skip both for no GitHub access
 mkdir -p ~/coi/projects ~/.config/1Password/ssh
 printf '[[ssh-keys]]\nvault = "coi"\n' > ~/.config/1Password/ssh/agent.toml   # containers get only the coi vault's keys

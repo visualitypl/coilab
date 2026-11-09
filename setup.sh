@@ -68,22 +68,66 @@ $profiles_given || stacks=("${ALL_STACKS[@]}")
 step "Checking the Mac"
 [ "$(uname -s)" = "Darwin" ] || die "this setup is for macOS."
 [ "$(uname -m)" = "arm64" ] || die "this setup needs a Mac with Apple Silicon; Intel Macs aren't supported."
+
+# git comes with Apple's Command Line Tools.
+if ! xcode-select -p >/dev/null 2>&1; then
+  xcode-select --install >/dev/null 2>&1 || true
+  die "macOS needs its Command Line Tools (they include git)." \
+      "An installer window just opened; when it has finished, run ./setup.sh again."
+fi
+note "Command Line Tools (git): installed."
+
 # lima.yaml mounts ~/coi/configuration/{coi,home} and ~/coi/projects.
-[ "$REPO" = "$HOME/coi/configuration" ] ||
-  die "this repository must be at ~/coi/configuration (it is at $REPO)." \
-      "The Linux VM reads its configuration from that path. Move or clone it there," \
-      "then run ./setup.sh from there."
+if [ "$REPO" != "$HOME/coi/configuration" ]; then
+  [ ! -e "$HOME/coi/configuration" ] ||
+    die "this copy is at $REPO, but the VM reads its configuration from" \
+        "~/coi/configuration, which already exists. Run ./setup.sh from there."
+  origin="$(git -C "$REPO" remote get-url origin 2>/dev/null)" ||
+    die "this repository must be at ~/coi/configuration (it is at $REPO)." \
+        "Move it there, then run ./setup.sh from there."
+  note "The VM reads its configuration from ~/coi/configuration; cloning it there"
+  note "from $origin and continuing from that copy."
+  mkdir -p "$HOME/coi"
+  git clone -q "$origin" "$HOME/coi/configuration"
+  exec "$HOME/coi/configuration/setup.sh" "$@"
+fi
+note "This repository is at ~/coi/configuration, where the VM expects it."
+
+# Homebrew installs Lima, 1Password, the GitHub CLI and Claude Code.
+if ! command -v brew >/dev/null; then
+  if [ ! -x /opt/homebrew/bin/brew ]; then
+    [ -t 0 ] || die "Homebrew is missing; run ./setup.sh in a terminal to install it."
+    note "Installing Homebrew, the package manager setup uses for everything else."
+    note "Its installer asks for your Mac password and explains what it does."
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  fi
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+  if ! grep -qs 'brew shellenv' "$HOME/.zprofile"; then
+    # shellcheck disable=SC2016  # written literally, expanded by zsh later
+    echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> "$HOME/.zprofile"
+    note "Added Homebrew to ~/.zprofile, so 'brew' works in new terminals."
+  fi
+fi
+export HOMEBREW_NO_ENV_HINTS=1
+note "Homebrew: installed."
+
+# Commits made in containers use the Mac's git name and email.
 git_name="$(git config --global user.name || true)"
 git_email="$(git config --global user.email || true)"
-[ -n "$git_name" ] && [ -n "$git_email" ] ||
-  die "set your git name and email on the Mac first; commits made in containers use them:" \
-      "  git config --global user.name \"Your Name\"" \
-      "  git config --global user.email \"you@example.com\"" \
-      "Then run ./setup.sh again."
+if [ -z "$git_name" ] || [ -z "$git_email" ]; then
+  [ -t 0 ] ||
+    die "set your git name and email on the Mac first; commits made in containers use them:" \
+        "  git config --global user.name \"Your Name\"" \
+        "  git config --global user.email \"you@example.com\""
+  note "Git has no name and email yet. Commits (on the Mac and in containers) use them."
+  while [ -z "$git_name" ]; do read -rp "    Your name, e.g. Jane Doe: " git_name; done
+  while [ -z "$git_email" ]; do read -rp "    Your email (the one GitHub knows): " git_email; done
+  git config --global user.name "$git_name"
+  git config --global user.email "$git_email"
+fi
+note "Git identity: $git_name <$git_email>."
+
 if ! command -v limactl >/dev/null; then
-  command -v brew >/dev/null ||
-    die "install Lima, which runs the Linux VM: https://lima-vm.io/docs/installation/" \
-        "(or Homebrew, https://brew.sh, and setup installs Lima), then run ./setup.sh again."
   note "Installing Lima (runs the Linux VM) with Homebrew."
   brew install lima
 fi
@@ -270,6 +314,10 @@ if [ -s "$TOKEN_FILE" ]; then
   note "$(stat -f %Sm -t %Y-%m-%d "$TOKEN_FILE"). Tokens last one year; replace it sooner if sessions"
   note "stop signing in (README, \"Claude token\")."
 elif [ -t 0 ]; then
+  if ! command -v claude >/dev/null; then
+    note "Installing Claude Code on the Mac (it creates the token) with Homebrew."
+    brew install --cask claude-code
+  fi
   note "Containers need a Claude token to start sessions. Keep this terminal open,"
   note "and in another terminal on the Mac run:"
   note "  claude setup-token"
@@ -377,6 +425,28 @@ op_todo() {
   fi
 }
 
+if [ "$agent" != none ]; then
+  step "GitHub CLI, signed in as you"
+  # Used below to make sure the containers' key isn't on your own account,
+  # and by ./github-access.sh to invite the containers' account to repos.
+  if ! command -v gh >/dev/null; then
+    note "Installing the GitHub CLI (gh) with Homebrew."
+    brew install gh
+  fi
+  if ! gh auth status -h github.com >/dev/null 2>&1 && [ -t 0 ]; then
+    note "Sign in with YOUR OWN GitHub account here, not the containers' one."
+    note "Setup uses it to check that the containers' key isn't on your account, and"
+    note "./github-access.sh uses it to invite the containers' account to repos."
+    gh auth login -h github.com -w || true
+  fi
+  if gh_login="$(gh api user --jq .login 2>/dev/null)"; then
+    note "Signed in as '$gh_login'."
+  else
+    note "Not signed in."
+    pending+=("GitHub CLI: sign in as yourself with 'gh auth login', then run ./setup.sh again.")
+  fi
+fi
+
 step "Containers' SSH key for GitHub"
 case "$agent" in
   none) note "Skipped: GitHub access for containers is off." ;;
@@ -480,8 +550,8 @@ echo "Next, on the Mac:"
 if [ "$agent" != none ]; then
   cat <<EOF
   1. Give the containers' GitHub account access to each repo you trust agents with.
-     You need admin rights on the repo and the GitHub CLI signed in as yourself
-     (brew install gh; gh auth login). From ~/coi/configuration:
+     You need admin rights on the repo (it uses the GitHub CLI signed in above).
+     From ~/coi/configuration:
        ./github-access.sh grant <containers-account> <owner>/<repo>
      Then accept the invitation on GitHub, signed in as the containers' account.
      Not an admin? Ask one to invite that account to the repo.
