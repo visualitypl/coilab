@@ -71,8 +71,12 @@ for running containers. The developer may have live sessions.
    ```bash
    mkdir -p ~/coi/projects/smoke-<profile>
    limactl shell --workdir "$HOME/coi/projects/smoke-<profile>" coi -- \
-     coi run --profile <profile> -- bash -c '<checks>'
+     coi run --profile <profile> -- bash -c 'export SSH_AUTH_SOCK=; <checks>'
    ```
+   `export SSH_AUTH_SOCK=` keeps checks from using the GitHub key: every use
+   raises a 1Password prompt on the developer's Mac. Tell them before any
+   check that does need it. A smoke container from an earlier run keeps its
+   old image; `coi shutdown` it after an image rebuild.
 3. What Claude sees (context, settings, MCP): `coi run --prompt "<diagnostic
    prompt>"`. Plain `coi run -- <cmd>` doesn't seed Claude config.
 4. Clean up: `coi shutdown <container>` for the smoke containers, then

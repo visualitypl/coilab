@@ -123,7 +123,7 @@ shows only "ssh" and the key, not the repo or the operation. So while it
 waits, a popup in the coi session (tmux) shows what git wants to do, e.g.
 "git wants to PUSH to owner/repo, command: git push origin HEAD"; the status
 line then shows whether it worked. Approve only what you expect; Deny makes
-git fail cleanly. The status line is information, not protection: something in the
+git fail cleanly. The popup is information, not protection: something in the
 container could call `ssh` directly. The key is SSH only: no GitHub API (PRs,
 merges, settings).
 
