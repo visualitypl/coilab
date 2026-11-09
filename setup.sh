@@ -94,15 +94,26 @@ note "Command Line Tools (git): installed."
 if [ "$REPO" != "$HOME/coi/configuration" ]; then
   [ ! -e "$HOME/coi/configuration" ] ||
     die "this copy is at $REPO, but the VM reads its configuration from" \
-        "~/coi/configuration, which already exists. Run ./setup.sh from there."
-  origin="$(git -C "$REPO" remote get-url origin 2>/dev/null)" ||
-    die "this repository must be at ~/coi/configuration (it is at $REPO)." \
-        "Move it there, then run ./setup.sh from there."
-  note "The VM reads its configuration from ~/coi/configuration; cloning it there"
-  note "from $origin and continuing from that copy."
+        "~/coi/configuration, which already exists. Run ./setup.sh from there," \
+        "and delete this copy if you don't need it."
+  step "Moving this repository to ~/coi/configuration"
+  note "The VM reads its configuration from exactly ~/coi/configuration, so setup"
+  note "moves this repository there (moved, not copied):"
+  note "  from: $REPO"
+  note "  to:   $HOME/coi/configuration"
+  note "Afterwards $REPO no longer exists. Your terminal stays in that"
+  note "deleted folder: when setup finishes, run  cd ~/coi/configuration"
+  [ -t 0 ] ||
+    die "moving the repository needs your confirmation; run ./setup.sh in a terminal," \
+        "or move it yourself:  mv \"$REPO\" ~/coi/configuration"
+  pause "Press Enter to move it"
   mkdir -p "$HOME/coi"
-  git clone -q "$origin" "$HOME/coi/configuration"
-  exec "$HOME/coi/configuration/setup.sh" "$@"
+  mv "$REPO" "$HOME/coi/configuration" ||
+    die "couldn't move the repository (error above). Move it yourself:" \
+        "  mv \"$REPO\" ~/coi/configuration" \
+        "then run ~/coi/configuration/setup.sh"
+  note "Moved. Continuing from ~/coi/configuration."
+  COI_SETUP_MOVED_FROM="$REPO" exec "$HOME/coi/configuration/setup.sh" "$@"
 fi
 note "This repository is at ~/coi/configuration, where the VM expects it."
 
@@ -694,6 +705,12 @@ if [ ${#pending[@]} -gt 0 ]; then
   for p in "${pending[@]}"; do note "- $p"; done
 else
   printf '\033[1mSetup finished. Everything is ready.\033[0m\n'
+fi
+if [ -n "${COI_SETUP_MOVED_FROM:-}" ]; then
+  echo
+  printf '\033[1mThis repository was moved\033[0m from %s\n' "$COI_SETUP_MOVED_FROM"
+  echo "to ~/coi/configuration, its only copy now. This terminal is still in the old,"
+  echo "deleted folder; run:  cd ~/coi/configuration"
 fi
 echo
 echo "Next, on the Mac:"

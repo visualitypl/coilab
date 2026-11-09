@@ -41,8 +41,11 @@ cd ~/coi/configuration
 ./setup.sh                                     # or: ./setup.sh rails node  (only these stacks)
 ```
 
-Run it in a terminal: it asks for input along the way. Cloned somewhere else,
-it clones itself to `~/coi/configuration` and continues from there.
+Run it in a terminal: it asks for input along the way. Cloned somewhere else
+(GitHub's default is a `coi-configuration` folder), it shows where it is and
+where it must be, then, once you press Enter, moves itself to
+`~/coi/configuration` and continues from there. Afterwards, `cd
+~/coi/configuration`: the old folder is gone.
 `setup.sh` takes 20–30 minutes on the first run, mostly for image builds,
 which need no input. At the end it asks for the Claude token (see
 [Claude token](#claude-token)), signs in the GitHub CLI and walks you through
