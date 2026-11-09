@@ -1,20 +1,11 @@
 #!/usr/bin/env bash
 # Sets up the coi VM on an Apple Silicon Mac from this repo. Safe to re-run:
 # every step checks whether it's already done, so it also repairs a partial
-# setup and upgrades coi after COI_VERSION changes.
+# setup and upgrades coi after COI_VERSION changes. Options: ./setup.sh --help
 #
-#   ./setup.sh               first run: asks which stacks to install (default:
-#                            rails); later runs: keeps the installed ones
-#   ./setup.sh node rust     adds these stacks to the installed ones
-#   ./setup.sh base          first run: no stack, only coi-default and coi-base
-#
-# Stacks: rails, node, rust, python (coi/profiles/), each an image coi-<stack>
-# built on coi-base. A stack counts as installed when its image is in the VM,
-# so every run keeps (and after a coi upgrade, rebuilds) all of them.
-#   ./setup.sh --no-1password ...   containers don't use 1Password (no GitHub access)
-#   ./setup.sh --reset ...   deletes the VM (every container, image and database
-#                            in it) first and sets it up from scratch; keeps the
-#                            project clones, the Claude token and 1Password
+# Stacks (coi/profiles/) are images coi-<stack> built on coi-base. A stack
+# counts as installed when its image is in the VM, so every run keeps (and
+# after a coi upgrade, rebuilds) all of them.
 #
 # GitHub access for containers goes through ~/.ssh/coi-agent.sock, a link to
 # 1Password's SSH agent (README, "GitHub access"). --no-1password points it
@@ -67,26 +58,68 @@ DEFAULT_STACK=rails
 # in_list <word> <list...>
 in_list() { local x="$1" y; shift; for y in "$@"; do [ "$x" = "$y" ] && return 0; done; return 1; }
 
-stacks=()          # stacks to add, from the command line or the first-run question
-base_only=false
+usage() {
+  cat <<EOF
+Usage: ./setup.sh [options]
+
+Sets up, repairs or upgrades the coi VM on this Mac. Safe to run again at any
+time: steps already done are skipped, installed stacks are kept.
+
+Stacks are the images projects run in, one per language: ${ALL_STACKS[*]}.
+The first run asks which to install ($DEFAULT_STACK by default). Later runs keep
+the installed ones and add those named with --add-stack.
+
+Options:
+  --add-stack <stack>   Install this stack too ($(IFS='|'; echo "${ALL_STACKS[*]}")). Repeat for more:
+                        --add-stack node --add-stack rust
+  --no-stacks           First run: install no stack, only the base images.
+  --no-1password        Containers get no GitHub access through 1Password
+                        (README, "Without 1Password").
+  --reset               Delete the VM first, with every container, image and
+                        database in it, and set it up from scratch. Asks before
+                        deleting. Keeps project clones (they're on the Mac), the
+                        Claude token, 1Password and the GitHub CLI.
+  -h, --help            Show this help.
+
+Examples:
+  ./setup.sh                          first install, or repair / upgrade
+  ./setup.sh --add-stack node         add the node stack
+  ./setup.sh --reset                  start over
+EOF
+}
+usage_error() {
+  printf '\n\033[31m%s\033[0m\n\n' "$1" >&2
+  usage >&2
+  exit 2
+}
+
+ARGS=("$@")        # the original options, for re-running from another place
+stacks=()          # stacks to add, from --add-stack or the first-run question
+no_stacks=false
 use_1password=true
 reset=false
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --add-stack|--add-stack=*)
+      if [ "$1" = --add-stack ]; then
+        [ $# -ge 2 ] || usage_error "--add-stack needs a stack name (${ALL_STACKS[*]})."
+        s="$2"; shift
+      else
+        s="${1#--add-stack=}"
+      fi
+      in_list "$s" "${ALL_STACKS[@]}" ||
+        usage_error "--add-stack: '$s' isn't a stack; choose from: ${ALL_STACKS[*]}."
+      in_list "$s" ${stacks[@]+"${stacks[@]}"} || stacks+=("$s") ;;
+    --no-stacks) no_stacks=true ;;
     --no-1password) use_1password=false ;;
     --reset) reset=true ;;
-    base) base_only=true ;;
-    *) in_list "$arg" "${ALL_STACKS[@]}" ||
-         die "unknown option '$arg'." \
-           "./setup.sh                 first run: asks which stacks to install ($DEFAULT_STACK by default);" \
-           "                           later runs: keeps the installed ones" \
-           "./setup.sh node rust       adds these stacks (${ALL_STACKS[*]})" \
-           "./setup.sh base            first run: no stack, only the base images" \
-           "add --no-1password         to give containers no GitHub access through 1Password" \
-           "add --reset                to delete the VM first and set it up from scratch"
-       stacks+=("$arg") ;;
+    *) usage_error "Unknown option '$1'." ;;
   esac
+  shift
 done
+! $no_stacks || [ ${#stacks[@]} -eq 0 ] ||
+  usage_error "--no-stacks and --add-stack contradict each other; use one."
 
 step "Checking the Mac"
 [ "$(uname -s)" = "Darwin" ] || die "this setup is for macOS."
@@ -123,7 +156,7 @@ if [ "$REPO" != "$HOME/coi/configuration" ]; then
         "  mv \"$REPO\" ~/coi/configuration" \
         "then run ~/coi/configuration/setup.sh"
   note "Moved. Continuing from ~/coi/configuration."
-  COI_SETUP_MOVED_FROM="$REPO" exec "$HOME/coi/configuration/setup.sh" "$@"
+  COI_SETUP_MOVED_FROM="$REPO" exec "$HOME/coi/configuration/setup.sh" ${ARGS[@]+"${ARGS[@]}"}
 fi
 note "This repository is at ~/coi/configuration, where the VM expects it."
 
@@ -276,9 +309,9 @@ if ! limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
            note "At least 50." ;;
       esac
     done
-    if ! $base_only && [ ${#stacks[@]} -eq 0 ]; then
+    if ! $no_stacks && [ ${#stacks[@]} -eq 0 ]; then
       note "Stacks are the images projects run in, one per language: ${ALL_STACKS[*]}."
-      note "Each takes 5-10 minutes to build; you can add more later: ./setup.sh <stack>"
+      note "Each takes 5-10 minutes to build; you can add more later: ./setup.sh --add-stack <stack>"
       while :; do
         read -rp "    Stacks to install, separated by spaces [$DEFAULT_STACK]: " answer
         stacks=()
@@ -414,7 +447,7 @@ for s in "${ALL_STACKS[@]}"; do
     wanted+=("$s")
   fi
 done
-[ ${#wanted[@]} -gt 0 ] || $base_only || wanted=("$DEFAULT_STACK")
+[ ${#wanted[@]} -gt 0 ] || $no_stacks || wanted=("$DEFAULT_STACK")
 build coi-default
 build coi-base --profile base
 for s in ${wanted[@]+"${wanted[@]}"}; do
@@ -435,7 +468,7 @@ for s in "${ALL_STACKS[@]}"; do
 done
 note "Installed stacks: ${wanted[*]:-none (only the base images)}."
 [ ${#not_installed[@]} -eq 0 ] ||
-  note "To add more (${not_installed[*]}): ./setup.sh <stack>..."
+  note "To add more (${not_installed[*]}): ./setup.sh --add-stack <stack>"
 
 step "Claude sign-in for containers"
 if [ -s "$TOKEN_FILE" ]; then
@@ -762,5 +795,5 @@ cat <<EOF
        limactl shell --workdir "\$PWD" $VM -- coi shell
                                   # Rails; another installed stack: add --profile <stack>
      Projects must be in ~/coi/projects: the VM sees no other folder.
-     Installed stacks: ${wanted[*]:-none}. Add more with ./setup.sh <stack>.
+     Installed stacks: ${wanted[*]:-none}. Add more: ./setup.sh --add-stack <stack>
 EOF

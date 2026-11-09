@@ -43,8 +43,8 @@ cd ~/coi/configuration
 
 **Stacks** are the images projects run in, one per language: `rails`,
 `node`, `rust`, `python` (`coi/profiles/`). The first run asks which to
-install; the default is `rails` only. To add one later, run `./setup.sh node`
-(or several: `./setup.sh node rust`). Every run keeps the stacks already
+install; the default is `rails` only. To add one later, run `./setup.sh
+--add-stack node` (repeat the option for more). Every run keeps the stacks already
 installed, and rebuilds all of them after a coi upgrade: a stack counts as
 installed when its image (`coi-<stack>`) is in the VM. To remove one:
 `limactl shell coi -- incus image delete coi-<stack>`.
@@ -297,7 +297,7 @@ git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = em
 echo ".codex/" >> .git/info/exclude                                 # coi placeholder
 
 limactl shell --workdir "$PWD" coi -- coi shell    # rails (default)
-limactl shell --workdir "$PWD" coi -- coi shell --profile node   # another installed stack (./setup.sh node adds it)
+limactl shell --workdir "$PWD" coi -- coi shell --profile node   # another installed stack (./setup.sh --add-stack node adds it)
                                 # always --workdir: without it, Lima opens the VM home
                                 # when the folder isn't visible there, and coi then uses
                                 # the VM home as the workspace; with it, Lima fails instead
