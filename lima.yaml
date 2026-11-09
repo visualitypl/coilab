@@ -10,7 +10,9 @@ images:
 
 cpus: 6
 memory: "6GiB"
-disk: "70GiB"
+# The container pool (default 250GiB) + 30GiB. setup.sh asks for the pool size
+# and passes the disk to `limactl create --disk`, which overrides this value.
+disk: "280GiB"
 
 mountType: "virtiofs"
 mounts:

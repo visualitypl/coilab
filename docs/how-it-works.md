@@ -249,6 +249,14 @@ one unprivileged system container per project (systemd, own services).
 - `git config --global` in the VM, copied from the Mac. coi seeds container
   git identity from it (the Mac's own gitconfig isn't visible; see
   "Configuration loading").
+- Storage size: the installer makes the pool half the VM disk (minimum 50
+  GiB, `install.sh`, `pool_size_gib`). `setup.sh` creates the VM with
+  `--disk <pool + 30>` and grows the pool to disk − 30 GiB with
+  `incus storage set <pool> size=`; growing a loop-backed pool in place
+  worked (zfs, 50 → 60 GiB, 2026-11-09). No per-container `[limits.disk]
+  size`: on btrfs it needs quota groups, which slow writes, and the shared
+  pool is the bound. Claude Code updates itself in containers (native
+  installer; 2.1.318 → 2.1.319 seen), so there's no `pre_launch` update.
 - Images are rebuilt after a coi upgrade; `~/.coi-images-built-with` in the
   VM records the version, written only once every build has succeeded.
   `coi build` keeps every previous version (`coi-rails-<date>-<time>`, about

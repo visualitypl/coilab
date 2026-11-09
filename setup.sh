@@ -19,6 +19,11 @@ set -euo pipefail
 COI_VERSION="v0.16.0"
 COI_REPO="coipond/coi"   # moved from mensfeld/code-on-incus in v0.14.0
 ALL_STACKS=(rails node rust python)
+# Containers live in one storage pool in the VM; the VM's disk is the pool
+# plus room for Ubuntu, the image tarballs and builds. Both are sparse files
+# on the Mac, so these are caps, used only as they fill.
+POOL_DEFAULT_GIB=250
+VM_OVERHEAD_GIB=30
 VM="${COI_VM:-coi}"
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
@@ -215,7 +220,21 @@ fi
 
 step "Starting the Linux VM '$VM' (Lima)"
 if ! limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
-  limactl create --name "$VM" --tty=false "$REPO/lima.yaml"
+  pool_gib="$POOL_DEFAULT_GIB"
+  if [ -t 0 ]; then
+    note "Every project's container (packages, gems, databases) lives in one storage"
+    note "pool in the VM. Its size is a cap: space on the Mac is used only as it fills."
+    while :; do
+      read -rp "    Pool size in GiB, at least 50 [$POOL_DEFAULT_GIB]: " answer
+      answer="${answer:-$POOL_DEFAULT_GIB}"
+      case "$answer" in
+        *[!0-9]*) note "A whole number of GiB, please." ;;
+        *) if [ "$answer" -ge 50 ]; then pool_gib="$answer"; break; fi
+           note "At least 50." ;;
+      esac
+    done
+  fi
+  limactl create --name "$VM" --tty=false --disk "$((pool_gib + VM_OVERHEAD_GIB))" "$REPO/lima.yaml"
 fi
 vm_running || limactl start "$VM"
 note "The VM is running."
@@ -276,7 +295,17 @@ if ! grep -qx root <<<"$devices"; then
         "Repair the coi installation (README.md, \"Setup by hand\"), then run ./setup.sh again."
   vm sudo incus profile device add default root disk pool="$pool" path=/
 fi
-note "Networking and storage are configured."
+# The installer sizes the pool at half the VM disk; grow it to the disk minus
+# the overhead (the size chosen at VM creation). A grown VM disk
+# (limactl edit --disk) grows the pool on the next run. Never shrinks.
+pool="$(vm sudo incus profile device get default root pool)"
+pool_size="$(vm sudo incus storage get "$pool" size)"   # e.g. 50GiB
+pool_gib=$(( $(limactl list --format '{{.Disk}}' "$VM") / 1024 / 1024 / 1024 - VM_OVERHEAD_GIB ))
+if [[ "$pool_size" =~ ^[0-9]+GiB$ ]] && [ "$pool_gib" -gt "${pool_size%GiB}" ]; then
+  vm sudo incus storage set "$pool" size="${pool_gib}GiB"
+  pool_size="${pool_gib}GiB"
+fi
+note "Networking and storage are configured; containers can use up to $pool_size ($pool)."
 
 step "Permission to manage containers"
 if ! vm id -nG | grep -qw incus-admin; then

@@ -16,8 +16,11 @@ and `projects/` (`lima.yaml`). You edit the configuration on the Mac.
 
 ## Requirements
 
-- An Apple Silicon Mac. The VM takes 6 CPUs, 6 GiB RAM and up to 70 GiB of
-  disk (`lima.yaml`), and the images take about 8 GiB.
+- An Apple Silicon Mac. The VM takes 6 CPUs and 6 GiB RAM (`lima.yaml`). Its
+  disk holds a storage pool for every project's container, 250 GiB unless
+  you pick another size when `setup.sh` asks, plus 30 GiB for Ubuntu and
+  the images (about 10 GiB). Both are caps: Mac disk space is used only as
+  they fill.
 - A Claude Pro/Max plan, for the token containers sign in with.
 - For GitHub access from containers (optional, skip it with
   `./setup.sh --no-1password`): a 1Password account and a second GitHub
@@ -66,7 +69,11 @@ Before the first run, look at what you may want to change:
 - `home/.claude/settings.json`: Claude Code settings coi has no option for,
   for every container: dark theme, auto-compact off and two Ruby plugins
   (`ruby-lsp`, `rpi`). Change them to your own taste.
-- `lima.yaml`: CPU, memory and disk of the VM.
+- `lima.yaml`: CPU and memory of the VM (`setup.sh` asks for the disk).
+
+To give the pool more room later (it never shrinks), with no sessions
+running: `limactl stop coi && limactl edit coi --disk <pool + 30> &&
+limactl start coi`, then `./setup.sh` grows the pool to fit.
 
 ## Layout
 
@@ -209,7 +216,7 @@ brew install --cask 1password 1password-cli                # skip both for no Gi
 mkdir -p ~/coi/projects ~/.config/1Password/ssh
 printf '[[ssh-keys]]\nvault = "coi"\n' > ~/.config/1Password/ssh/agent.toml   # containers get only the coi vault's keys
 ln -sfn "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ~/.ssh/coi-agent.sock   # or: ln -sfn none ...
-limactl create --name coi ~/coi/configuration/lima.yaml
+limactl create --name coi --disk 280 ~/coi/configuration/lima.yaml   # pool size + 30 GiB
 limactl start coi
 limactl shell coi
 ```
@@ -235,6 +242,13 @@ automatically find an unused IPv4 subnet"):
 sudo incus network create incusbr0 ipv4.address=10.166.11.1/24 ipv4.nat=true ipv6.address=none
 sudo incus profile device add default root disk pool=zfs-pool path=/      # or btrfs-pool: see `incus storage list`
 sudo incus profile device add default eth0 nic network=incusbr0 name=eth0
+```
+
+The installer sizes the storage pool at half the VM disk; grow it to the
+size you chose (`incus profile device get default root pool` names it):
+
+```bash
+sudo incus storage set zfs-pool size=250GiB
 ```
 
 Restart the VM (`limactl stop coi && limactl start coi` on the Mac) so the
