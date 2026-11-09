@@ -527,7 +527,10 @@ if [ "$agent" != none ]; then
     note "Sign in with YOUR OWN GitHub account here, not the containers' one."
     note "Setup uses it to check that the containers' key isn't on your account, and"
     note "./github-access.sh uses it to invite the containers' account to repos."
-    gh auth login -h github.com -w || true
+    note "Git on this Mac will use SSH (clones like git@github.com:owner/repo). If gh"
+    note "offers to generate or upload an SSH key, that's your own key for your own"
+    note "account; the containers' key stays in 1Password and never goes there."
+    gh auth login -h github.com -w -p ssh || true
   fi
   if gh_login="$(gh api user --jq .login 2>/dev/null)"; then
     note "Signed in as '$gh_login'."

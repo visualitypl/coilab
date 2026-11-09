@@ -210,7 +210,7 @@ What `setup.sh` does, if you'd rather run the steps yourself:
 xcode-select --install                                     # if git is missing
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # if brew is missing
 git config --global user.name "Your Name"; git config --global user.email "you@example.com"
-brew install lima gh && gh auth login                      # gh: as yourself
+brew install lima gh && gh auth login -w -p ssh            # gh: as yourself; git on the Mac over SSH
 curl -fsSL https://claude.ai/install.sh | bash             # Claude Code, for claude setup-token
 brew install --cask 1password 1password-cli                # skip both for no GitHub access
 mkdir -p ~/coi/projects ~/.config/1Password/ssh
