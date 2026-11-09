@@ -19,7 +19,7 @@ setup or remember how to use it. `README.md` covers setup and daily use;
 - Use coi's own mechanisms (profiles, inheritance, `COI_CONFIG`, documented
   settings). Before relying on a coi behavior, verify it in the source at the
   installed version (`coi version`): clone
-  `https://github.com/mensfeld/code-on-incus` at that tag into a temp
+  `https://github.com/coipond/coi` at that tag into a temp
   directory. Gaps go to `docs/upstream-questions.md`, not into wrappers.
 - Don't read or change projects in `~/coi/projects/`; they're outside this
   session on purpose. Throwaway `~/coi/projects/smoke-*` dirs for tests are

@@ -26,14 +26,15 @@ me="$(gh api user --jq .login 2>/dev/null)" || die "log in to the GitHub CLI as 
 [ "$account" != "$me" ] || die "'$account' is your own account; use the containers' separate account"
 gh api "users/$account" >/dev/null 2>&1 || die "GitHub user '$account' doesn't exist"
 
-role() { # repo; prints the account's role there, or "none"
+role() { # repo; prints the account's role there, "none", or "unknown" if GitHub didn't answer
   local r
-  r="$(gh api "repos/$1/collaborators/$account/permission" --jq .role_name 2>/dev/null)" || r=""
+  # A non-collaborator gets HTTP 200 with an empty role_name.
+  r="$(gh api "repos/$1/collaborators/$account/permission" --jq .role_name 2>/dev/null)" || { echo unknown; return; }
   echo "${r:-none}"
 }
 
 invitation_id() { # repo; prints the id of a pending invitation, if any
-  gh api "repos/$1/invitations" --jq ".[] | select(.invitee.login == \"$account\") | .id" 2>/dev/null | head -1
+  gh api --paginate "repos/$1/invitations" --jq ".[] | select(.invitee.login == \"$account\") | .id" 2>/dev/null | head -1
 }
 
 failed=0
@@ -56,12 +57,17 @@ for repo in "$@"; do
         note "role: $(role "$repo")"
       fi ;;
     revoke)
-      id="$(invitation_id "$repo")"
-      [ -z "$id" ] || gh api -X DELETE "repos/$repo/invitations/$id" >/dev/null
-      gh api -X DELETE "repos/$repo/collaborators/$account" >/dev/null 2>&1 || true
+      id="$(invitation_id "$repo")" || { note "couldn't list pending invitations"; failed=1; id=""; }
+      if [ -n "$id" ] && ! gh api -X DELETE "repos/$repo/invitations/$id" >/dev/null; then
+        note "couldn't cancel the pending invitation (error above)"; failed=1
+      fi
+      gh api -X DELETE "repos/$repo/collaborators/$account" >/dev/null ||
+        { note "couldn't remove '$account' (error above)"; failed=1; }
       r="$(role "$repo")"
       case "$r" in
-        none|read) note "no write access (role: $r)" ;;
+        none) note "no access as a collaborator (role: none)" ;;
+        read) note "no write access; read access remains, through an org or a public repo (role: read)" ;;
+        unknown) note "couldn't check the role afterwards; run: ./github-access.sh show $account $repo"; failed=1 ;;
         *) note "'$account' still has role '$r' here, through an org team or base permission"; failed=1 ;;
       esac ;;
   esac

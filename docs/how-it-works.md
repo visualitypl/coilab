@@ -1,7 +1,8 @@
 # How coi works in this setup
 
-Verified against coi v0.13.0 (source + experiments, 2026-09-29 – 2026-10-04).
-Code references are paths in https://github.com/mensfeld/code-on-incus at that tag.
+Verified against coi v0.13.0 (source + experiments, 2026-09-29 – 2026-10-04)
+and rechecked in the v0.16.0 source (2026-11-09). Code references are paths
+in https://github.com/coipond/coi (formerly mensfeld/code-on-incus) at v0.16.0.
 
 ## Layers
 
@@ -52,6 +53,20 @@ one unprivileged system container per project (systemd, own services).
   the `home/` mount has them. coi copies `.credentials.json`, `settings.json`,
   `config.yml` and `CLAUDE.md` from that `.claude/`. Anything placed there
   reaches every container. It only reads these files and never writes back.
+  Then it merges its own keys into `settings.json`, one level deep (an `env`
+  block is merged key by key, `internal/session/setup_helpers.go`,
+  `mergeJSONSettings`): bypass mode, and from `[tool.claude]` the
+  `effortLevel` plus `ANTHROPIC_MODEL` and `CLAUDE_CODE_EFFORT_LEVEL`
+  (`internal/tool/tool.go`, `GetSandboxSettings`). The env var locks the
+  effort level.
+- No per-profile Claude settings: `[[credentials]]` copies run after that
+  merge (`internal/session/setup.go`, phase order), so a profile copying its
+  own `settings.json` would drop bypass mode. Plugins in `home/` therefore
+  reach every stack.
+- Git identity (`internal/cli/shell.go`): `[git] name/email`, else the Mac's
+  gitconfig, else the VM's global gitconfig. The Mac's is found only through
+  a mount of `/Users/<user>` itself (`machome.go`); this setup mounts
+  subfolders, so coi uses the VM's, which `setup.sh` copies from the Mac.
 - `[defaults.env_commands]` (`internal/cli/env_commands.go`, used by both
   `coi shell` and `coi run` via `buildContainerEnv`): each command runs with
   `sh -c` in the VM at session start, and its trimmed stdout becomes an env
@@ -62,7 +77,10 @@ one unprivileged system container per project (systemd, own services).
 - **Files**: a container sees only its `/workspace` (plus masks and
   placeholders). Not `~/coi`, not other projects, not this configuration.
 - **Network** (`restricted`, the default):
-  - the only allowed destination is the VM gateway `10.166.11.1` (DNS)
+  - the VM gateway `10.166.11.1` is allowed on every port, not only DNS
+    (`internal/network/nft_filter.go`); traffic to the VM itself goes through
+    its INPUT chain, which coi doesn't filter, so VM services such as Lima's
+    sshd are reachable
   - `10.0.0.0/8` (other containers), `172.16/12`, `192.168/16` and
     `169.254/16` are rejected
   - IP/ARP anti-spoofing on the veth
@@ -80,6 +98,17 @@ one unprivileged system container per project (systemd, own services).
   (`/etc/claude-code/managed-settings.json`) set `disableAutoMode` and
   `includeCoAuthoredBy: false`, and a git hook strips AI attribution from
   commits.
+- **Protected branches** (coi ≥ 0.14, `internal/session/git_attribution.go`):
+  root-owned `pre-commit`, `pre-merge-commit`, `pre-push` and
+  `reference-transaction` hooks, set through a global `core.hooksPath`,
+  refuse commits on and pushes to the names in `[git] protected_branches`,
+  and moving such a branch to commits the remote doesn't have. Exact names
+  only. The sandbox context gets a "Protected Branches" section listing them.
+  A repo-local `core.hooksPath` (husky) bypasses the hooks. `--no-verify`
+  skips `pre-commit` and `pre-push`, but `reference-transaction` still
+  refuses local commits on a protected branch, so it only gets a push from
+  another branch through (`git push --no-verify origin HEAD:main`). Only
+  GitHub-side protection is a real backstop.
 - **Not present**: the Mac's auto-memory, personal skills, plugins beyond the
   ones in `home/.claude/settings.json`, MCP servers, claude.ai connectors
   (`disableClaudeAiConnectors`), statusline, Remote Control. Anthropic's
@@ -102,8 +131,10 @@ one unprivileged system container per project (systemd, own services).
   standalone `pnpm`.
 - **`secret_paths`** are `filepath.Glob` patterns relative to the workspace
   root, with no recursion (`internal/session/secret_masks.go`), so nested
-  paths are listed explicitly. The `hardened` preset masks `database.yml`,
-  which breaks Rails.
+  paths are listed explicitly. The one exception is a trailing `/**`, which
+  masks the whole directory (`secrets/**`). The `hardened` preset masks
+  `database.yml`, which breaks Rails. Masks hide files only: a secret that
+  was ever committed is still readable from `.git` (`git show`).
 - **Protected-path placeholders** are created in the workspace on the host:
   `.claude/settings.json`, `.claude/settings.local.json`,
   `.codex/config.toml`, `.husky/`, `.vscode/`.
@@ -216,7 +247,30 @@ one unprivileged system container per project (systemd, own services).
   until the next restart.
 - The `incus-admin` group works only after a VM restart.
 - `git config --global` in the VM, copied from the Mac. coi seeds container
-  git identity from it.
+  git identity from it (the Mac's own gitconfig isn't visible; see
+  "Configuration loading").
+- Images are rebuilt after a coi upgrade; `~/.coi-images-built-with` in the
+  VM records the version, written only once every build has succeeded.
+  `coi build` keeps every previous version (`coi-rails-<date>-<time>`, about
+  1.5 GB each, stored twice: as a tarball in `/var/lib/incus/images` and in
+  the pool). Three versions of six images filled the 67 GB disk during the
+  0.16 upgrade (2026-11-09), so `setup.sh` runs
+  `coi image cleanup coi-<name>- --keep 1` after building. Containers made
+  from an older version keep working.
+- Upgrading while sessions run (2026-11-09): the installer copies over
+  `/usr/local/bin/coi`, which fails with "Text file busy" while any coi
+  process runs. `setup.sh` moves the old binary aside first (running
+  processes keep it) and restores it if the install fails.
+- Storage pool: the installer prefers ZFS. On the first install here (0.13)
+  it fell back to `btrfs-pool`, which is the containers' pool. The 0.16
+  installer, run as an upgrade, installed ZFS and created an unused sparse
+  `zfs-pool` (50 GiB, a few MB used); switching the default profile to it
+  failed because containers use `btrfs-pool`. It's left in place: the
+  installer would recreate it, and with it present it reports "already
+  configured". A fresh VM gets `zfs-pool` as its pool.
+- coi's Sigma rules cache (`~/.coi/sigma`) can diverge from upstream, and
+  `coi update patterns` (fast-forward only) then fails with "Not possible to
+  fast-forward". Fixed by `git -C ~/.coi/sigma reset --hard origin/master`.
 - `coi health --fix` adds the passwordless sudo rules for nft/iptables that
   network isolation needs.
 - Image builds leave orphaned firewall rules; `coi clean --orphans` removes

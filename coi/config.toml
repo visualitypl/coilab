@@ -13,7 +13,23 @@ profile = "rails"            # bare `coi shell`; other stacks: --profile node|ru
 # from home/.claude/, so it never reaches a container as a file. A missing file
 # aborts the launch.
 [defaults.env_commands]
-CLAUDE_CODE_OAUTH_TOKEN = 'cat "$(dirname "$COI_CONFIG")/../home/.claude-oauth-token"'
+CLAUDE_CODE_OAUTH_TOKEN = 'grep -m1 "[^[:space:]]" "$(dirname "$COI_CONFIG")/../home/.claude-oauth-token"'   # missing or blank file: no match, launch aborts
+
+# Claude's model and effort, set by coi (ANTHROPIC_MODEL and
+# CLAUDE_CODE_EFFORT_LEVEL in ~/.claude/settings.json). The effort level is
+# locked for the session; /model still switches the model.
+[tool.claude]
+model = "opus"
+effort_level = "medium"
+
+# coi's git hooks (root-owned, via a global core.hooksPath) refuse commits on
+# and pushes to these branches in the container; the list replaces coi's
+# default (main, master). Literal names only: a project whose default branch
+# is called something else isn't covered (CONTEXT.md tells Claude about it).
+# A repo-local core.hooksPath (husky) bypasses the hooks; --no-verify skips
+# the push check, while local commits on these branches stay refused.
+[git]
+protected_branches = ["main", "master", "staging", "develop", "uat", "testing"]
 
 # GitHub access: the VM's SSH_AUTH_SOCK is ~/.ssh/coi-agent.sock on the Mac
 # (lima.yaml), by default 1Password's agent limited to its "coi" vault, which

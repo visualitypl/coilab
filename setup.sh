@@ -6,16 +6,18 @@
 #   ./setup.sh               coi-default, coi-base and every stack image
 #   ./setup.sh rails node    coi-default, coi-base and only these stacks
 #   ./setup.sh base          coi-default and coi-base only
-#   ./setup.sh --no-1password ...   containers get no GitHub access
+#   ./setup.sh --no-1password ...   containers don't use 1Password (no GitHub access)
 #
 # GitHub access for containers goes through ~/.ssh/coi-agent.sock, a link to
 # 1Password's SSH agent (README, "GitHub access"). --no-1password points it
-# at nothing; a link you point at another agent yourself is left alone.
+# at nothing; a link you point at another agent yourself is left alone, flag
+# or not (remove it first to turn that agent off).
 #
 # The README lists the same steps for doing them by hand.
 set -euo pipefail
 
-COI_VERSION="v0.13.0"
+COI_VERSION="v0.16.0"
+COI_REPO="coipond/coi"   # moved from mensfeld/code-on-incus in v0.14.0
 ALL_STACKS=(rails node rust python)
 VM="${COI_VM:-coi}"
 
@@ -60,7 +62,7 @@ for arg in "$@"; do
          "./setup.sh                 builds every stack (${ALL_STACKS[*]})" \
          "./setup.sh rails node      builds only these stacks" \
          "./setup.sh base            builds the base images only" \
-         "add --no-1password         to give containers no GitHub access" ;;
+         "add --no-1password         to give containers no GitHub access through 1Password" ;;
   esac
 done
 $profiles_given || stacks=("${ALL_STACKS[@]}")
@@ -220,30 +222,38 @@ note "The VM is running."
 
 step "Installing coi $COI_VERSION in the VM"
 installed="$(vm bash -c 'command -v coi >/dev/null && coi version | head -1' || true)"
-upgraded=false
 if [[ "$installed" != *" $COI_VERSION"* ]]; then
   note "Installing coi, which manages the development containers (was: ${installed:-not installed})."
+  # The installer copies over /usr/local/bin/coi, which fails ("Text file
+  # busy") while a session runs it. Moving it aside works; running sessions
+  # keep the old program, and it comes back if the install fails.
+  vm bash -c '[ ! -e /usr/local/bin/coi ] || sudo mv -f /usr/local/bin/coi /usr/local/bin/coi.previous'
   # The installer exits non-zero on a fresh Lima VM, where Incus init fails;
   # the next step finishes that part.
-  vm bash -c "curl -fsSL https://raw.githubusercontent.com/mensfeld/code-on-incus/$COI_VERSION/install.sh -o /tmp/coi-install.sh &&
+  vm bash -c "curl -fsSL https://raw.githubusercontent.com/$COI_REPO/$COI_VERSION/install.sh -o /tmp/coi-install.sh &&
     NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=$COI_VERSION bash /tmp/coi-install.sh" || true
-  upgraded=true
-  vm test -x /usr/local/bin/coi ||
+  if ! vm test -x /usr/local/bin/coi; then
+    vm bash -c '[ ! -e /usr/local/bin/coi.previous ] || sudo mv /usr/local/bin/coi.previous /usr/local/bin/coi'
     die "the coi installer failed; see its output above." \
         "If it says 'Could not resolve host: pkgs.zabbly.com', see README.md, \"Setup\"." \
         "Then run ./setup.sh again."
+  fi
+  vm sudo rm -f /usr/local/bin/coi.previous
 fi
 # install.sh doesn't check the binary against the release's checksums.txt.
-vm bash -c "set -e
-  expected=\$(curl -fsSL https://github.com/mensfeld/code-on-incus/releases/download/$COI_VERSION/checksums.txt | awk '\$2 == \"coi-linux-arm64\" {print \$1}')
-  actual=\$(sha256sum /usr/local/bin/coi | cut -d' ' -f1)
-  if [ -z \"\$expected\" ] || [ \"\$expected\" != \"\$actual\" ]; then
+# Only a real mismatch removes it; a failed download leaves it in place.
+expected="$(curl -fsSL "https://github.com/$COI_REPO/releases/download/$COI_VERSION/checksums.txt" |
+  awk '$2 == "coi-linux-arm64" {print $1}' || true)"
+[ -n "$expected" ] ||
+  die "couldn't download the published checksums for coi $COI_VERSION to verify it." \
+      "Check the network, then run ./setup.sh again."
+vm bash -c "[ \"\$(sha256sum /usr/local/bin/coi | cut -d' ' -f1)\" = $expected ] || {
     sudo rm -f /usr/local/bin/coi
-    echo 'Could not verify the coi program; removed /usr/local/bin/coi from the VM.' >&2
+    echo 'The coi program does not match its published checksum; removed /usr/local/bin/coi from the VM.' >&2
     exit 1
-  fi" ||
-  die "coi doesn't match the published checksums for $COI_VERSION, or they couldn't be" \
-      "downloaded. Check the output above, then run ./setup.sh again."
+  }" ||
+  die "coi doesn't match the published checksum for $COI_VERSION (see above)." \
+      "Run ./setup.sh again to reinstall it."
 note "$(vm coi version | head -1) is installed; its checksum matches the release."
 
 step "Container networking and storage (Incus)"
@@ -256,10 +266,15 @@ if ! grep -qx eth0 <<<"$devices"; then
   vm sudo incus profile device add default eth0 nic network=incusbr0 name=eth0
 fi
 if ! grep -qx root <<<"$devices"; then
-  vm sudo incus storage show btrfs-pool >/dev/null 2>&1 ||
-    die "the container storage 'btrfs-pool' is missing in the VM." \
+  # The installer creates zfs-pool, or btrfs-pool where ZFS isn't available.
+  pool=""
+  for p in zfs-pool btrfs-pool; do
+    if vm sudo incus storage show "$p" >/dev/null 2>&1; then pool="$p"; break; fi
+  done
+  [ -n "$pool" ] ||
+    die "the container storage (zfs-pool or btrfs-pool) is missing in the VM." \
         "Repair the coi installation (README.md, \"Setup by hand\"), then run ./setup.sh again."
-  vm sudo incus profile device add default root disk pool=btrfs-pool path=/
+  vm sudo incus profile device add default root disk pool="$pool" path=/
 fi
 note "Networking and storage are configured."
 
@@ -289,27 +304,51 @@ note "Done; the final check at the end shows anything left."
 
 step "Container images"
 note "Images are the starting point of each container. The first run builds them"
-note "(20-30 minutes, no input needed); later runs keep them."
+note "(20-30 minutes, no input needed); later runs keep them until coi is upgraded."
+# The VM records the coi version the images were last built with, only after
+# every build has succeeded, so an interrupted rebuild resumes on the next run.
+IMAGES_MARK='$HOME/.coi-images-built-with'
+rebuild=false
+[ "$(vm bash -c "cat $IMAGES_MARK 2>/dev/null" || true)" = "$COI_VERSION" ] || rebuild=true
 build() {
   local image="$1"; shift
-  if [ "$upgraded" = true ] || ! vm incus image info "$image" >/dev/null 2>&1; then
+  if $rebuild || ! vm incus image info "$image" >/dev/null 2>&1; then
     note "Building $image."
     vm coi build --force "$@"
   else
     note "Keeping $image."
   fi
 }
+if $rebuild; then
+  # A stack image left from the previous coi version is rebuilt too, even
+  # when it isn't named on the command line.
+  for s in "${ALL_STACKS[@]}"; do
+    case " ${stacks[*]-} " in *" $s "*) continue ;; esac
+    if vm incus image info "coi-$s" >/dev/null 2>&1; then
+      note "coi-$s was built with an earlier coi; rebuilding it too."
+      stacks+=("$s")
+    fi
+  done
+fi
 build coi-default
 build coi-base --profile base
 # ${a[@]+...}: macOS bash 3.2 treats an empty array as unset under set -u.
 for s in ${stacks[@]+"${stacks[@]}"}; do
   build "coi-$s" --profile "$s"
 done
+$rebuild && vm bash -c "echo $COI_VERSION > $IMAGES_MARK"
+# Each build keeps the previous versions (about 1.5 GB each); three of every
+# image filled the VM's disk. Keep only the current one: containers created
+# from an older one are unaffected.
+for p in default base "${ALL_STACKS[@]}"; do
+  vm coi image cleanup "coi-$p-" --keep 1 >/dev/null 2>&1 || true
+done
 # Build containers leave firewall rules behind.
 vm coi clean --orphans --force >/dev/null 2>&1 || true
 
 step "Claude sign-in for containers"
 if [ -s "$TOKEN_FILE" ]; then
+  chmod 600 "$TOKEN_FILE"
   note "Using the saved token in home/.claude-oauth-token, created"
   note "$(stat -f %Sm -t %Y-%m-%d "$TOKEN_FILE"). Tokens last one year; replace it sooner if sessions"
   note "stop signing in (README, \"Claude token\")."
@@ -374,6 +413,9 @@ op_todo() {
       return
     }
   fi
+  # Already done: the agent offers exactly one key, and agent.toml limits it
+  # to the vault (checked above). No op calls, so no CLI access prompt.
+  [ "$(count_lines "$(agent_keys)")" -ne 1 ] || return 0
   [ -n "$(op account list 2>/dev/null)" ] || {
     echo "Step 4 of 4: let setup create the key for you"
     echo "  Setup creates a vault \"$OP_VAULT\" with an SSH key \"$OP_KEY_TITLE\" in it, using"
@@ -386,7 +428,15 @@ op_todo() {
     echo "  Don't create the vault or the key yourself."
     return
   }
-  if ! op vault get "$OP_VAULT" >/dev/null 2>&1; then
+  # Create the vault only when a successful listing lacks it: a failed
+  # lookup (CLI access not granted yet, locked app) isn't a missing vault.
+  local vaults
+  vaults="$(op vault list --format json)" || {
+    echo "Setup couldn't list your 1Password vaults (error above)."
+    echo "  Unlock 1Password and approve its request (\"Allow ... CLI access\"), then press Enter."
+    return
+  }
+  if ! grep -q "\"name\": *\"$OP_VAULT\"" <<<"$vaults"; then
     op vault create "$OP_VAULT" --icon wrench >/dev/null || {
       echo "Setup couldn't create the \"$OP_VAULT\" vault (error above)."
       echo "  Create it yourself in 1Password: a vault named \"$OP_VAULT\", shared with nobody."
@@ -529,11 +579,16 @@ elif [ -n "$keys" ]; then
 fi
 
 step "Final check (coi health)"
-health="$(vm coi health 2>/dev/null || true)"
+# Exit status: 0 healthy, 1 warnings, 2 failures (or coi couldn't run).
+health_rc=0
+health="$(vm coi health 2>&1)" || health_rc=$?
 problems="$(grep -E '\[(FAIL|WARN)\]' <<<"$health" || true)"
 if [ -n "$problems" ]; then
   printf '%s\n' "$problems" | sed 's/^ */    /'
   pending+=("coi health reports the problems above (limactl shell $VM coi health).")
+elif [ "$health_rc" -ne 0 ]; then
+  printf '%s\n' "$health" | tail -5 | sed 's/^ */    /'
+  pending+=("coi health failed (exit $health_rc); see above (limactl shell $VM coi health).")
 else
   note "No problems found."
 fi

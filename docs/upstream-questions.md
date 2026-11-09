@@ -1,7 +1,9 @@
 # Open questions for coi upstream
 
-Gaps found while setting this up on coi v0.13.0. Workarounds in this repo
-are noted; the canonical answer belongs to the coi author.
+Gaps found while setting this up on coi v0.13.0, rechecked against v0.16.0
+(github.com/coipond/coi) on 2026-11-09: all are still open unless an item
+says otherwise. Workarounds in this repo are noted; the canonical answer
+belongs to the coi author.
 
 1. **Whole Mac `~` mounted read-write into the VM** is the documented setup
    (Colima default, `scripts/lima-coi.yaml`). A container escape (shared VM
@@ -13,7 +15,9 @@ are noted; the canonical answer belongs to the coi author.
    copies), who refreshes, and can a container log the host out? Is
    `claude setup-token` / `CLAUDE_CODE_OAUTH_TOKEN` a supported alternative?
    *Seen here: the seeded copy died within hours, once the Mac rotated the
-   refresh token. Now a setup-token is injected via `env_commands`.*
+   refresh token. Now a setup-token is injected via `env_commands`.* v0.14
+   recognizes `CLAUDE_CODE_OAUTH_TOKEN` (no Keychain hint when it's set), so
+   the setup-token route looks supported; the copied-file case remains.
 3. **The agent can read the token.** `/home/code/.claude/.credentials.json` is
    owned by `code`, the user Claude runs as. The FAQ says it is "not
    available to arbitrary commands". Contradiction? *With
@@ -36,13 +40,16 @@ are noted; the canonical answer belongs to the coi author.
    case? *Here: `configuration/home`.*
 10. **`secret_paths` aren't recursive.** The `hardened` preset (`*.key`,
     `.env`) misses `config/master.key`, `config/credentials/*.key` and
-    `.env.development`, but masks `database.yml` (breaks Rails). Is `**`
-    planned?
+    `.env.development`, but masks `database.yml` (breaks Rails). A trailing
+    `/**` masks a whole directory, but `**/.env` (any depth, e.g. monorepos)
+    isn't supported. Is it planned?
 11. **Protected-path placeholders are created in the host workspace** and
     stay as untracked files (`.claude/`, `.codex/`, `.husky/`, `.vscode/`).
 12. **The VM gateway is fully open to containers.** The rule
     `ip daddr 10.166.11.1 accept` doesn't filter ports, and Lima's sshd
-    listens on `0.0.0.0:22` in the VM. Restrict it to DNS (53)?
+    listens on `0.0.0.0:22` in the VM. Traffic to the VM itself takes its
+    INPUT chain, which coi's FORWARD rules don't cover. Could coi manage an
+    INPUT policy for containers that allows DNS/DHCP only?
 13. **The "Large workspace write" detector counts container-wide cgroup IO**
     (`internal/monitor/filesystem.go`), not workspace IO, and reuses
     `file_read_threshold_mb`. The 50 MB default auto-pauses on every
@@ -64,4 +71,29 @@ are noted; the canonical answer belongs to the coi author.
     replaces with a native binary. Under mise that doesn't happen, so
     `pnpm -v` fails with `SyntaxError: Invalid or unexpected token`.
     `mise use --global pnpm@latest` (standalone) works. *Here: the `coi-node`
-    image.*
+    image.* Unchanged in v0.16.0: the image still installs `npm:pnpm` and its
+    check only looks for the executable.
+18. **No per-profile Claude settings.** `[tool.claude]` covers model and
+    effort, but not plugins or other `settings.json` keys. A profile's
+    `[[credentials]]` copy of `settings.json` runs after coi merges its
+    sandbox keys, so it drops bypass mode. Could a profile add a JSON overlay
+    that coi merges like its own keys? *Here: the Ruby plugins are in the
+    shared `home/.claude/settings.json`, so every stack loads them.*
+19. **`[tool.claude] effort_level` locks the effort**
+    (`CLAUDE_CODE_EFFORT_LEVEL`), so `/effort` can't change it during a
+    session. Could it set only the starting level (`effortLevel`)?
+20. **`[git] protected_branches` takes exact names only.** Could it accept
+    patterns, or a token for the repository's default branch, so a project
+    whose default isn't `main`/`master` is covered too?
+21. **The installer can't upgrade while coi runs, and re-does storage.**
+    It copies over `/usr/local/bin/coi` (fails with "Text file busy" during
+    a session; `install` or a rename would work). On an existing host it
+    still installs ZFS and creates `zfs-pool` when the containers already
+    use `btrfs-pool`. Could it skip storage setup when the default profile
+    has a root disk?
+22. **`coi build` keeps every image version** until `coi image cleanup`.
+    Could builds prune old versions themselves (e.g. a `keep` setting)? *Here:
+    `setup.sh` cleans up after building.*
+23. **`coi update patterns` fails for good once `~/.coi/sigma` diverges**
+    from upstream ("Not possible to fast-forward"). Could it reset the cache
+    instead?

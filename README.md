@@ -1,7 +1,7 @@
 # coi configuration
 
 A starter kit for running Claude Code in isolated containers on a Mac, with
-[code-on-incus](https://github.com/mensfeld/code-on-incus) (coi):
+[Coi (Code on Incus)](https://github.com/coipond/coi):
 Lima VM → Incus → one system container per project. Claude runs there with
 full autonomy, but sees only that project's folder.
 
@@ -60,11 +60,13 @@ limactl shell coi -- sudo resolvectl dns eth0 1.1.1.1 8.8.8.8
 
 Before the first run, look at what you may want to change:
 
-- `home/.claude/settings.json`: Claude Code settings for every container.
-  It ships with model `opus`, effort `medium`, dark theme, auto-compact off and
-  two Ruby plugins (`ruby-lsp`, `rpi`). Change them to your own taste.
+- `coi/config.toml`: the default profile (`rails`), Claude's model (`opus`)
+  and effort (`medium`, fixed for the session), the protected branches and
+  the secret masks.
+- `home/.claude/settings.json`: Claude Code settings coi has no option for,
+  for every container: dark theme, auto-compact off and two Ruby plugins
+  (`ruby-lsp`, `rpi`). Change them to your own taste.
 - `lima.yaml`: CPU, memory and disk of the VM.
-- `coi/config.toml`: the default profile (`rails`) and the secret masks.
 
 ## Layout
 
@@ -75,7 +77,7 @@ Before the first run, look at what you may want to change:
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, 1Password agent socket, `COI_CONFIG`, `SSH_AUTH_SOCK` |
-| `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, SSH agent forwarding, monitoring, secret masks |
+| `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, Claude token, model and effort, protected branches, SSH agent forwarding, monitoring, secret masks |
 | `coi/profiles/base/` | `coi-base` image (coi-default + jq + GitHub host keys + git SSH wrapper + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
 | `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
 | `coi/profiles/node/` | `coi-node` image: standalone pnpm; ports 3000 and 5173 |
@@ -119,10 +121,12 @@ Containers can fetch and push over SSH, with three layers:
 |---|---|
 | A separate GitHub account, invited only to the repos you trust agents with | the key can't reach any other repo |
 | 1Password asks you (Touch ID) on every request | nothing reaches GitHub without you: each fetch, pull or push |
-| The context files | Claude says in one line what each fetch, pull or push does before running it, and never pushes to `main`, `master`, `staging`, `develop`, `uat`, `testing` or the default branch, force-pushes or deletes a branch. Guidance, not enforcement |
+| coi's git hooks (`[git] protected_branches`) | refuse commits on and pushes to `main`, `master`, `staging`, `develop`, `uat` and `testing` in the container. A repo's own `core.hooksPath` (husky) gets around them; `git push --no-verify` gets around the push check |
+| The context files | Claude says in one line what each fetch, pull or push does before running it, and treats the default branch (whatever its name) like the protected ones; it never force-pushes or deletes a branch. Guidance, not enforcement |
 
-Inside an invited repo the account has the Write role: GitHub would carry out
-a branch deletion or a push to `main` that you approve. The 1Password prompt
+Inside an invited repo the account has the Write role: GitHub itself would
+carry out a branch deletion, or a push to `main` that got past the hooks,
+once you approve it. The 1Password prompt
 shows only "ssh" and the key, not the repo or the operation. So while it
 waits, a popup in the coi session (tmux) shows what git wants to do, e.g.
 "git wants to PUSH to owner/repo, command: git push origin HEAD"; the status
@@ -182,6 +186,8 @@ remote (`git@github.com:...`) to be fetched in a container.
 `./setup.sh --no-1password` points `~/.ssh/coi-agent.sock` at nothing:
 containers get no key and you push from the Mac. It also works later; to
 switch to 1Password afterwards, `rm ~/.ssh/coi-agent.sock && ./setup.sh`.
+It doesn't touch a link you pointed at another agent yourself (below); to
+cut that off, `ln -sfn none ~/.ssh/coi-agent.sock`.
 
 To use another SSH agent (Bitwarden, Secretive, a plain `ssh-agent`), point
 the link at its socket: `ln -sfn <agent socket> ~/.ssh/coi-agent.sock`.
@@ -216,9 +222,9 @@ In the VM, install coi from a release tag (the version is `COI_VERSION` in
 doesn't:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mensfeld/code-on-incus/v0.13.0/install.sh -o install.sh
-NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.13.0 bash install.sh
-curl -fsSL https://github.com/mensfeld/code-on-incus/releases/download/v0.13.0/checksums.txt | grep coi-linux-arm64
+curl -fsSL https://raw.githubusercontent.com/coipond/coi/v0.16.0/install.sh -o install.sh
+NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.16.0 bash install.sh
+curl -fsSL https://github.com/coipond/coi/releases/download/v0.16.0/checksums.txt | grep coi-linux-arm64
 sha256sum /usr/local/bin/coi                  # must match
 ```
 
@@ -227,7 +233,7 @@ automatically find an unused IPv4 subnet"):
 
 ```bash
 sudo incus network create incusbr0 ipv4.address=10.166.11.1/24 ipv4.nat=true ipv6.address=none
-sudo incus profile device add default root disk pool=btrfs-pool path=/
+sudo incus profile device add default root disk pool=zfs-pool path=/      # or btrfs-pool: see `incus storage list`
 sudo incus profile device add default eth0 nic network=incusbr0 name=eth0
 ```
 
@@ -252,6 +258,7 @@ Then create the [Claude token](#claude-token) and set up
 git clone git@github.com:<org>/<app>.git ~/coi/projects/<app>     # on the Mac
 cd ~/coi/projects/<app>
 git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = empty in the container; don't commit that
+                                # (masks hide files, not git history: a secret ever committed is readable there)
 echo ".codex/" >> .git/info/exclude                                 # coi placeholder
 
 limactl shell coi               # opens in the same path in the VM (falls back to the VM home outside projects/)
@@ -282,9 +289,10 @@ That session sees only this repo (not `projects/`) and follows the same
 notes. Nothing in the repo root is seeded into containers.
 
 To upgrade coi, change `COI_VERSION` in `setup.sh` after reading the
-[CHANGELOG](https://github.com/mensfeld/code-on-incus/blob/master/CHANGELOG.md),
-and re-run it. It installs and checks the new binary and rebuilds the images.
-Existing containers keep their old image until `coi shutdown <container>`.
+[CHANGELOG](https://github.com/coipond/coi/blob/master/CHANGELOG.md),
+and re-run it. It installs and checks the new binary and rebuilds every
+image it finds, resuming after an interruption. Existing containers keep
+their old image until `coi shutdown <container>`.
 
 ## Gotchas
 
