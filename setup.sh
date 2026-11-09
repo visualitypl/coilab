@@ -3,9 +3,14 @@
 # every step checks whether it's already done, so it also repairs a partial
 # setup and upgrades coi after COI_VERSION changes.
 #
-#   ./setup.sh               coi-default, coi-base and every stack image
-#   ./setup.sh rails node    coi-default, coi-base and only these stacks
-#   ./setup.sh base          coi-default and coi-base only
+#   ./setup.sh               first run: asks which stacks to install (default:
+#                            rails); later runs: keeps the installed ones
+#   ./setup.sh node rust     adds these stacks to the installed ones
+#   ./setup.sh base          first run: no stack, only coi-default and coi-base
+#
+# Stacks: rails, node, rust, python (coi/profiles/), each an image coi-<stack>
+# built on coi-base. A stack counts as installed when its image is in the VM,
+# so every run keeps (and after a coi upgrade, rebuilds) all of them.
 #   ./setup.sh --no-1password ...   containers don't use 1Password (no GitHub access)
 #   ./setup.sh --reset ...   deletes the VM (every container, image and database
 #                            in it) first and sets it up from scratch; keeps the
@@ -58,25 +63,30 @@ pause() { read -rp "    $1 (Ctrl-C stops setup; run it again to continue): " _; 
 # Things that still need the user after this run; listed at the end.
 pending=()
 
-stacks=()
-profiles_given=false
+DEFAULT_STACK=rails
+# in_list <word> <list...>
+in_list() { local x="$1" y; shift; for y in "$@"; do [ "$x" = "$y" ] && return 0; done; return 1; }
+
+stacks=()          # stacks to add, from the command line or the first-run question
+base_only=false
 use_1password=true
 reset=false
 for arg in "$@"; do
   case "$arg" in
     --no-1password) use_1password=false ;;
     --reset) reset=true ;;
-    base) profiles_given=true ;;
-    rails|node|rust|python) profiles_given=true; stacks+=("$arg") ;;
-    *) die "unknown option '$arg'." \
-         "./setup.sh                 builds every stack (${ALL_STACKS[*]})" \
-         "./setup.sh rails node      builds only these stacks" \
-         "./setup.sh base            builds the base images only" \
-         "add --no-1password         to give containers no GitHub access through 1Password" \
-         "add --reset                to delete the VM first and set it up from scratch" ;;
+    base) base_only=true ;;
+    *) in_list "$arg" "${ALL_STACKS[@]}" ||
+         die "unknown option '$arg'." \
+           "./setup.sh                 first run: asks which stacks to install ($DEFAULT_STACK by default);" \
+           "                           later runs: keeps the installed ones" \
+           "./setup.sh node rust       adds these stacks (${ALL_STACKS[*]})" \
+           "./setup.sh base            first run: no stack, only the base images" \
+           "add --no-1password         to give containers no GitHub access through 1Password" \
+           "add --reset                to delete the VM first and set it up from scratch"
+       stacks+=("$arg") ;;
   esac
 done
-$profiles_given || stacks=("${ALL_STACKS[@]}")
 
 step "Checking the Mac"
 [ "$(uname -s)" = "Darwin" ] || die "this setup is for macOS."
@@ -266,6 +276,20 @@ if ! limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
            note "At least 50." ;;
       esac
     done
+    if ! $base_only && [ ${#stacks[@]} -eq 0 ]; then
+      note "Stacks are the images projects run in, one per language: ${ALL_STACKS[*]}."
+      note "Each takes 5-10 minutes to build; you can add more later: ./setup.sh <stack>"
+      while :; do
+        read -rp "    Stacks to install, separated by spaces [$DEFAULT_STACK]: " answer
+        stacks=()
+        bad=""
+        for s in ${answer:-$DEFAULT_STACK}; do
+          if in_list "$s" "${ALL_STACKS[@]}"; then stacks+=("$s"); else bad="$s"; fi
+        done
+        [ -n "$bad" ] || break
+        note "'$bad' isn't a stack; choose from: ${ALL_STACKS[*]}."
+      done
+    fi
   fi
   limactl create --name "$VM" --tty=false --disk "$((pool_gib + VM_OVERHEAD_GIB))" "$REPO/lima.yaml"
 fi
@@ -381,21 +405,19 @@ build() {
     note "Keeping $image."
   fi
 }
-if $rebuild; then
-  # A stack image left from the previous coi version is rebuilt too, even
-  # when it isn't named on the command line.
-  for s in "${ALL_STACKS[@]}"; do
-    case " ${stacks[*]-} " in *" $s "*) continue ;; esac
-    if vm incus image info "coi-$s" >/dev/null 2>&1; then
-      note "coi-$s was built with an earlier coi; rebuilding it too."
-      stacks+=("$s")
-    fi
-  done
-fi
+# The stacks to have: those already installed (their image is in the VM) plus
+# the ones asked for; none installed and none asked for means the default.
+# ${a[@]+...}: macOS bash 3.2 treats an empty array as unset under set -u.
+wanted=()
+for s in "${ALL_STACKS[@]}"; do
+  if in_list "$s" ${stacks[@]+"${stacks[@]}"} || vm incus image info "coi-$s" >/dev/null 2>&1; then
+    wanted+=("$s")
+  fi
+done
+[ ${#wanted[@]} -gt 0 ] || $base_only || wanted=("$DEFAULT_STACK")
 build coi-default
 build coi-base --profile base
-# ${a[@]+...}: macOS bash 3.2 treats an empty array as unset under set -u.
-for s in ${stacks[@]+"${stacks[@]}"}; do
+for s in ${wanted[@]+"${wanted[@]}"}; do
   build "coi-$s" --profile "$s"
 done
 $rebuild && vm bash -c "echo $COI_VERSION > $IMAGES_MARK"
@@ -407,6 +429,13 @@ for p in default base "${ALL_STACKS[@]}"; do
 done
 # Build containers leave firewall rules behind.
 vm coi clean --orphans --force >/dev/null 2>&1 || true
+not_installed=()
+for s in "${ALL_STACKS[@]}"; do
+  in_list "$s" ${wanted[@]+"${wanted[@]}"} || not_installed+=("$s")
+done
+note "Installed stacks: ${wanted[*]:-none (only the base images)}."
+[ ${#not_installed[@]} -eq 0 ] ||
+  note "To add more (${not_installed[*]}): ./setup.sh <stack>..."
 
 step "Claude sign-in for containers"
 if [ -s "$TOKEN_FILE" ]; then
@@ -731,7 +760,7 @@ cat <<EOF
        git clone git@github.com:<owner>/<project>.git ~/coi/projects/<project>
        cd ~/coi/projects/<project>
        limactl shell --workdir "\$PWD" $VM -- coi shell
-                                  # Rails; other stacks: add --profile node
-                                  # (or rust, python, base)
+                                  # Rails; another installed stack: add --profile <stack>
      Projects must be in ~/coi/projects: the VM sees no other folder.
+     Installed stacks: ${wanted[*]:-none}. Add more with ./setup.sh <stack>.
 EOF
