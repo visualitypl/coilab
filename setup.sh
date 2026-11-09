@@ -100,7 +100,7 @@ if [ "$REPO" != "$HOME/coi/configuration" ]; then
 fi
 note "This repository is at ~/coi/configuration, where the VM expects it."
 
-# Homebrew installs Lima, 1Password, the GitHub CLI and Claude Code.
+# Homebrew installs Lima, 1Password and the GitHub CLI.
 if ! command -v brew >/dev/null; then
   if [ ! -x /opt/homebrew/bin/brew ]; then
     [ -t 0 ] || die "Homebrew is missing; run ./setup.sh in a terminal to install it."
@@ -382,13 +382,24 @@ if [ -s "$TOKEN_FILE" ]; then
   note "$(stat -f %Sm -t %Y-%m-%d "$TOKEN_FILE"). Tokens last one year; replace it sooner if sessions"
   note "stop signing in (README, \"Claude token\")."
 elif [ -t 0 ]; then
-  if ! command -v claude >/dev/null; then
-    note "Installing Claude Code on the Mac (it creates the token) with Homebrew."
-    brew install --cask claude-code
+  # Anthropic's installer (checks the download against its manifest), the
+  # same install the containers use. It puts claude in ~/.local/bin.
+  if ! command -v claude >/dev/null && [ ! -x "$HOME/.local/bin/claude" ]; then
+    note "Installing Claude Code on the Mac (it creates the token) with Anthropic's installer."
+    curl -fsSL https://claude.ai/install.sh | bash
   fi
+  claude_bin="$(command -v claude || echo "$HOME/.local/bin/claude")"
+  # macOS kills a program it can't verify ("zsh: killed", "Apple could not
+  # verify..."); find out here, not in the other terminal.
+  "$claude_bin" --version >/dev/null 2>&1 ||
+    die "Claude Code ($claude_bin) is installed but macOS won't run it." \
+        "Reinstall it with Anthropic's installer (if it came from Homebrew, first" \
+        "brew uninstall --cask claude-code):" \
+        "  curl -fsSL https://claude.ai/install.sh | bash" \
+        "Then run ./setup.sh again."
   note "Containers need a Claude token to start sessions. Keep this terminal open,"
   note "and in another terminal on the Mac run:"
-  note "  claude setup-token"
+  note "  $claude_bin setup-token"
   note "(Claude Code, signed in to your Claude plan). It opens the browser, then prints"
   note "a token. Copy it, come back here, paste it and press Enter. Nothing is shown"
   note "while you paste. It's saved to home/.claude-oauth-token for the containers."
