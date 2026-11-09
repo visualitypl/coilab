@@ -7,6 +7,9 @@
 #   ./setup.sh rails node    coi-default, coi-base and only these stacks
 #   ./setup.sh base          coi-default and coi-base only
 #   ./setup.sh --no-1password ...   containers don't use 1Password (no GitHub access)
+#   ./setup.sh --reset ...   deletes the VM (every container, image and database
+#                            in it) first and sets it up from scratch; keeps the
+#                            project clones, the Claude token and 1Password
 #
 # GitHub access for containers goes through ~/.ssh/coi-agent.sock, a link to
 # 1Password's SSH agent (README, "GitHub access"). --no-1password points it
@@ -58,16 +61,19 @@ pending=()
 stacks=()
 profiles_given=false
 use_1password=true
+reset=false
 for arg in "$@"; do
   case "$arg" in
     --no-1password) use_1password=false ;;
+    --reset) reset=true ;;
     base) profiles_given=true ;;
     rails|node|rust|python) profiles_given=true; stacks+=("$arg") ;;
     *) die "unknown option '$arg'." \
          "./setup.sh                 builds every stack (${ALL_STACKS[*]})" \
          "./setup.sh rails node      builds only these stacks" \
          "./setup.sh base            builds the base images only" \
-         "add --no-1password         to give containers no GitHub access through 1Password" ;;
+         "add --no-1password         to give containers no GitHub access through 1Password" \
+         "add --reset                to delete the VM first and set it up from scratch" ;;
   esac
 done
 $profiles_given || stacks=("${ALL_STACKS[@]}")
@@ -216,6 +222,22 @@ EOF
     pending+=("Review $OP_AGENT_TOML: containers can use every key it allows.")
   fi
   note "Installed: the 1Password app and its command-line tool ($(op --version))."
+fi
+
+if $reset && limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
+  step "Deleting the VM '$VM' (--reset)"
+  note "This deletes the VM with every container in it: installed gems and packages,"
+  note "databases, Claude's session history. Kept: the project clones in $PROJECTS"
+  note "(they're on the Mac), the Claude token, 1Password and the GitHub CLI."
+  if vm_running; then
+    running="$(vm incus list --format csv --columns n 2>/dev/null || true)"
+    [ -z "$running" ] || { note "Containers in it now:"; printf '%s\n' "$running" | sed 's/^/      /'; }
+  fi
+  [ -t 0 ] || die "--reset asks for confirmation; run it in a terminal."
+  read -rp "    Type 'delete' to delete the VM: " answer
+  [ "$answer" = delete ] || die "not confirmed; nothing was deleted."
+  limactl delete --force "$VM"
+  note "Deleted."
 fi
 
 step "Starting the Linux VM '$VM' (Lima)"
@@ -621,6 +643,36 @@ elif [ -n "$keys" ]; then
     pending+=("Containers' SSH key: not confirmed on GitHub yet (run ./setup.sh again in a terminal).")
 fi
 
+step "Test session"
+# Starts a throwaway container the way a real session does: from a folder in
+# ~/coi/projects, which must reach the container as /workspace. Catches a
+# missing projects mount and containers that don't start.
+if [ -s "$TOKEN_FILE" ]; then
+  check_dir="$PROJECTS/smoke-setup"
+  check_log="$(mktemp -t coi-setup-check)"
+  mkdir -p "$check_dir" && : > "$check_dir/.setup-check"
+  before="$(vm incus list --format csv --columns n)"
+  note "Starting a test container from $check_dir (about a minute)."
+  check_ok=true
+  limactl shell --workdir "$check_dir" "$VM" -- coi run --profile base -- \
+    bash -c 'test -f /workspace/.setup-check' >"$check_log" 2>&1 || check_ok=false
+  # The container the test created (a container is keyed by its folder).
+  for c in $(comm -13 <(sort <<<"$before") <(vm incus list --format csv --columns n | sort)); do
+    $check_ok || vm incus info --show-log "$c" >>"$check_log" 2>&1 || true
+    vm coi shutdown "$c" >/dev/null 2>&1 || true
+  done
+  rm -rf "$check_dir" 2>/dev/null || true
+  if $check_ok; then
+    rm -f "$check_log"
+    note "A container started and sees its project folder as /workspace."
+  else
+    tail -25 "$check_log" | sed 's/^/      /'
+    pending+=("The test session failed (above; full log: $check_log).")
+  fi
+else
+  note "Skipped: it needs the Claude token."
+fi
+
 step "Final check (coi health)"
 # Exit status: 0 healthy, 1 warnings, 2 failures (or coi couldn't run).
 health_rc=0
@@ -659,8 +711,10 @@ else
   echo "  Start a session in a clone of the project:"
 fi
 cat <<EOF
+       git clone git@github.com:<owner>/<project>.git ~/coi/projects/<project>
        cd ~/coi/projects/<project>
-       limactl shell $VM          # you're now in the Linux VM
-       coi shell                  # Rails; other stacks: coi shell --profile node
+       limactl shell --workdir "\$PWD" $VM -- coi shell
+                                  # Rails; other stacks: add --profile node
                                   # (or rust, python, base)
+     Projects must be in ~/coi/projects: the VM sees no other folder.
 EOF

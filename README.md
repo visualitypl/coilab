@@ -49,7 +49,13 @@ which need no input. At the end it asks for the Claude token (see
 the GitHub key in 1Password, one step at a time (see
 [GitHub access](#github-access)). It ends with a list of anything still
 missing. You can re-run it at any time: it skips what's done, so it also
-finishes an interrupted setup.
+finishes an interrupted setup. Before that list it starts a test container
+from a folder in `~/coi/projects` and checks that the folder is its
+`/workspace`.
+
+To start over, `./setup.sh --reset` deletes the VM, with every container,
+image and database in it, and sets it up again. It asks first. Your project
+clones (on the Mac), the Claude token and 1Password stay.
 
 If the coi installer fails with `Could not resolve host: pkgs.zabbly.com`
 (where it gets Incus), your network's DNS is failing for that name; the VM
@@ -263,6 +269,10 @@ coi build --profile rails    # and node / rust / python as needed
 coi health
 ```
 
+To start over, delete the VM on the Mac (`limactl delete --force coi`) and
+begin again at `limactl create`. To test a session the way `setup.sh` does,
+see "Verifying" in `CLAUDE.md`.
+
 Then create the [Claude token](#claude-token) and set up
 [GitHub access](#github-access).
 
@@ -275,10 +285,11 @@ git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = em
                                 # (masks hide files, not git history: a secret ever committed is readable there)
 echo ".codex/" >> .git/info/exclude                                 # coi placeholder
 
-limactl shell coi               # opens in the same path in the VM (falls back to the VM home outside projects/)
-                                # from elsewhere: limactl shell --workdir "$HOME/coi/projects/<app>" coi
-coi shell                       # rails (default); in one step: limactl shell coi coi shell
-coi shell --profile node        # or rust / python / base
+limactl shell --workdir "$PWD" coi -- coi shell    # rails (default)
+limactl shell --workdir "$PWD" coi -- coi shell --profile node   # or rust / python / base
+                                # always --workdir: without it, Lima opens the VM home
+                                # when the folder isn't visible there, and coi then uses
+                                # the VM home as the workspace; with it, Lima fails instead
 coi shell --resume              # continue; also: coi attach, coi list
 close                           # end the session (not `exit`)
 
@@ -313,6 +324,8 @@ their old image until `coi shutdown <container>`.
 - coi creates empty placeholders of protected paths in the workspace on the
   host: `.claude/settings.json`, `.claude/settings.local.json`,
   `.codex/config.toml`, `.husky/`, `.vscode/`.
+- Projects must be in `~/coi/projects`, the only folder of yours the VM
+  sees (besides this repo's `coi/` and `home/`).
 - Symlinks and `git worktree` don't work for projects: their targets / `.git`
   live outside the mount. Use a real clone.
 - A container is keyed by the workspace path. Moving a project folder means a
