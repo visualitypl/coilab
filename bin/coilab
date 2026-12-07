@@ -23,6 +23,8 @@ usage() {
 coilab (alias cl) - Claude sessions in coi containers, one per project
 
 Projects:
+  cl status                           the hub's list of work in progress (hub/STATUS.md)
+                                      and cl ls
   cl ls                               projects, their profile and state
   cl new <name> [<git-url>] [--profile <p>]
                                       clone (or create, or adopt an existing folder)
@@ -176,6 +178,27 @@ cmd_ls() {
     esac
     printf '%-28s %-10s %s\n' "$name" "$(profile_of "$name")" "$st"
   done
+}
+
+# The hub's work list plus the projects' state. --hook prints it as a Claude
+# Code SessionStart hook result: shown to the developer when a hub starts
+# (systemMessage) and given to the hub (additionalContext).
+cmd_status() {
+  local text json tab
+  text="$(
+    if [ -s "$LAB/hub/STATUS.md" ]; then cat "$LAB/hub/STATUS.md"; else echo "No work recorded yet (hub/STATUS.md)."; fi
+    echo
+    if [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null </dev/null)" = Running ]; then
+      cmd_ls
+    else
+      echo "The VM '$VM' isn't running (limactl start $VM)."
+    fi
+  )"
+  if [ "${1:-}" != --hook ]; then printf '%s\n' "$text"; return; fi
+  # JSON string: escape backslashes, quotes and tabs, join lines with \n.
+  tab="$(printf '\t')"
+  json="$(printf '%s\n' "$text" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e "s/$tab/\\\\t/g" | awk '{printf "%s\\n", $0}')"
+  printf '{"systemMessage":"coilab status\\n\\n%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"coilab status at session start (hub/STATUS.md, then coilab ls):\\n%s"}}\n' "$json" "$json"
 }
 
 cmd_new() {
@@ -410,6 +433,7 @@ cmd="${1:-help}"; [ $# -eq 0 ] || shift
 case "$cmd" in
   help|-h|--help) usage ;;
   ls|list) cmd_ls ;;
+  status) cmd_status "${1:-}" ;;
   new) cmd_new "$@" ;;
   start)
     { [ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = --no-window ]; }; } ||

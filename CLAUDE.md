@@ -56,6 +56,13 @@ reported to coi upstream.
   you didn't start belongs to another hub or the developer, so ask first.
   Change the sandbox itself (everything under "Maintaining the sandbox")
   only when asked to in this window: it is one git repository for all hubs.
+- **Keep the list of all work in `hub/STATUS.md`**: plain text, one line
+  per piece of work under its project: what, state (in progress, waiting
+  for an answer, pushed, PR open, done), branch and PR, and who it waits
+  for. Update it whenever one of those changes; drop a line once its work
+  is merged or abandoned and the developer has seen that. `coilab status`
+  prints it with `coilab ls`; a SessionStart hook (`.claude/settings.json`)
+  shows that to the developer and gives it to you when a hub starts.
 - **Keep a note per project in `hub/<project>.md`**: what is being done and
   why, branch and PR, decisions the developer made, open questions, what
   comes next. Read it before you work on a project, and update it after
@@ -70,6 +77,7 @@ terminal (an alias; in your Bash tool use `coilab`).
 
 | Command | What it does |
 |---|---|
+| `coilab status` | `hub/STATUS.md` (the work list you keep) and `coilab ls` |
 | `coilab ls` | projects with profile and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
 | `coilab start <name> [--no-window]` | interactive session in the background; opens a terminal window on the Mac attached to it (iTerm2 or Terminal), where the developer watches and can type |

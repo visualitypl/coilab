@@ -2,5 +2,18 @@
   "permissions": {
     "allow": ["Bash(coilab *)", "Bash(bin/coilab *)", "Edit(./hub/**)"],
     "deny": ["Read(./projects/**)", "Edit(./projects/**)"]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/bin/coilab\" status --hook 2>/dev/null || true",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
   }
 }
