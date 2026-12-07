@@ -216,6 +216,10 @@ if ! grep -qsF 'coilab/mac/coilab.sh' "$HOME/.zshrc"; then
   note "Added the 'coilab' (short: 'cl') and 'coi' commands to ~/.zshrc (mac/coilab.sh)."
   note "They work in terminals opened from now on."
 fi
+if grep -qsF 'coi/configuration/mac/coi.sh' "$HOME/.zshrc"; then
+  note "WARNING: ~/.zshrc still loads the old coi/configuration/mac/coi.sh; delete that line."
+  pending+=("Delete the line with coi/configuration/mac/coi.sh from ~/.zshrc (old setup).")
+fi
 
 step "GitHub access for containers"
 # lima.yaml forwards $AGENT_LINK into the VM and coi forwards it into every
@@ -351,6 +355,13 @@ if ! limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
 fi
 vm_running || limactl start "$VM"
 note "The VM is running."
+# A VM made from an older copy of this repo (e.g. ~/coi/configuration) mounts
+# that location, not this one; limactl create applies lima.yaml only once.
+vm test -f "$REPO/coi/config.toml" ||
+  die "the VM '$VM' doesn't see this repository at $REPO." \
+      "It was created for another location (an older setup). Either move what you" \
+      "need out of it and recreate it, which deletes its containers:  ./setup.sh --reset" \
+      "or change its mounts by hand (lima.yaml; limactl edit $VM)."
 
 step "Installing coi $COI_VERSION in the VM"
 installed="$(vm bash -c 'command -v coi >/dev/null && coi version | head -1' || true)"
