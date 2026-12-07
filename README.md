@@ -222,8 +222,21 @@ remote (`git@github.com:...`) to be fetched in a container.
 ### Without 1Password
 
 `./setup.sh --no-1password` points `~/.ssh/coi-agent.sock` at nothing:
-containers get no key and you push from the Mac. It also works later; to
+containers get no key at all. Workers commit, and GitHub is reached from the
+Mac only: `cl fetch <project>` and `cl push <project> [<branch>]` (or the
+hub, with the same commands) run git in the project's folder with your own
+SSH setup. `cl push` sends feature branches only, never forced, and runs
+nothing from the repository (no hooks). It also works later; to
 switch to 1Password afterwards, `rm ~/.ssh/coi-agent.sock && ./setup.sh`.
+
+To keep your approval on every fetch and push in this mode, keep your own
+GitHub key in 1Password instead of in `~/.ssh`: create it there, add it to
+your GitHub account, list it in `~/.config/1Password/ssh/agent.toml`, and
+pin `github.com` to it in `~/.ssh/config` (`IdentityAgent` = 1Password's
+socket, `IdentityFile` = the key's public half, `IdentitiesOnly yes`). Do
+this only with the link at `none`: containers can use every key of an agent
+they reach. A key file left in `~/.ssh` that GitHub still accepts, and the
+GitHub CLI's token, work without approval.
 It doesn't touch a link you pointed at another agent yourself (below); to
 cut that off, `ln -sfn none ~/.ssh/coi-agent.sock`.
 

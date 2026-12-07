@@ -41,8 +41,20 @@ reported to coi upstream.
 - A worker's prompt: say what to do, where to stop, and what to report at the
   end (a summary, changed files, open questions). Workers don't share
   context with you or with each other.
-- Pushes from workers wait for the developer's 1Password approval. Say so
-  when a task will push, so they expect the prompt.
+- GitHub goes one of two ways, set per machine; `readlink
+  ~/.ssh/coi-agent.sock` tells which:
+  - **`none`: containers have no key.** Workers only commit; tell them so
+    in the prompt (no fetch from private remotes, no push). You fetch and
+    push from the Mac with `coilab fetch` / `coilab push`, with the
+    developer's own key. Push a branch only after the worker's report says
+    what is on it, and only when the developer asked for the push or the
+    PR. Each call can raise an approval prompt on the Mac (Touch ID), so
+    say what you are about to send or fetch right before it, one call at a
+    time, and never retry a refused one without asking.
+  - **an agent socket: containers have their own key** (a separate GitHub
+    account). Workers push themselves, and each push waits for the
+    developer's approval. Say so when a task will push, so they expect the
+    prompt; prefer a session, where the window shows what git is doing.
 - A session doesn't end by itself: the worker stays at its prompt. Once
   its report is in and nothing more is going to it (the PR is opened from
   the Mac, so it doesn't count), write the outcome to the project's note
@@ -92,6 +104,8 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab read <name> [<lines>]` | print its screen now (plus scrollback lines) |
 | `coilab task <name> <prompt>` / `-` | headless run in the background; prints a run id |
 | `coilab runs [<name>]`, `coilab result <id>` | task runs; a run's final answer |
+| `coilab fetch <name>` | `git fetch origin` in the project, run on the Mac |
+| `coilab push <name> [<branch>]` | push a feature branch from the Mac (default: the current one); refuses protected branches and the default branch, never forces |
 | `coilab stop <name>` | stop the container; gems, DB and files stay |
 
 The developer gives you a folder or a repo, not a stack: there is no default
@@ -147,7 +161,7 @@ container, gems and DB), so ask first.
 | `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` |
 | `mac/coilab.sh` | — | sourced from `~/.zshrc` (added by `setup.sh`): `bin/` on PATH, alias `cl`, and the `coi` function (runs `coi` in the VM in the current folder; refuses `shell`/`run` outside `projects/`) |
 | `github-access.sh` | — | invites the containers' GitHub account to a repo, or removes it (README, "GitHub access") |
-| `~/.ssh/coi-agent.sock` | `<VM home>/.ssh/coi-agent.sock` (`SSH_AUTH_SOCK`) | link to the SSH agent containers use: 1Password's (default), `none` (`setup.sh --no-1password`), or another agent set by hand |
+| `~/.ssh/coi-agent.sock` | `<VM home>/.ssh/coi-agent.sock` (`SSH_AUTH_SOCK`) | link to the SSH agent containers use: 1Password's (default), `none` (`setup.sh --no-1password`; the hub then pushes with `coilab push`), or another agent set by hand |
 | `~/.config/1Password/ssh/agent.toml` | — | limits 1Password's agent, which every container reaches, to the `coi` vault |
 | `CLAUDE.md`, `README.md`, `docs/`, `.claude/` | — | not visible to the VM or containers |
 

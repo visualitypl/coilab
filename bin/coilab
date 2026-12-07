@@ -55,6 +55,11 @@ Unattended tasks (headless `claude -p`, no questions asked):
   cl runs [<name>]                    task runs: id, state, exit code
   cl result <run-id>                  a run's output (Claude's final answer)
 
+GitHub from the Mac (when containers have no key: the worker commits, you send):
+  cl fetch <name>                     git fetch origin in the project, on the Mac
+  cl push <name> [<branch>]           push a feature branch (default: the current one);
+                                      never a protected branch, never forced
+
 A project runs either a session or a task at a time; both use its one container.
 EOF
 }
@@ -471,6 +476,51 @@ cmd_task() {
   echo "$id"
 }
 
+# --- git on the Mac ------------------------------------------------------
+# Fetch and push for projects whose containers have no GitHub key
+# (~/.ssh/coi-agent.sock -> none): the worker commits, the Mac talks to
+# GitHub. The worker writes this repository, so nothing in it may run here:
+# no hooks, no fsmonitor, no ext:: transport, no submodule recursion, no
+# ssh command or credential helper of its own (coi also mounts .git/config
+# and .git/hooks read-only in the container). github.com goes over SSH, so
+# the developer's ssh setup picks the key, and asks for approval if it's
+# set up to.
+hostgit() {
+  local name="$1"; shift
+  git -C "$(workspace "$name")" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+    -c protocol.ext.allow=never -c core.sshCommand=ssh -c credential.helper= \
+    -c url."git@github.com:".insteadOf=https://github.com/ "$@"
+}
+protected_branches() {
+  sed -n 's/^protected_branches *= *\[\(.*\)\].*/\1/p' "$LAB/coi/config.toml" | tr -d '" ' | tr ',' '\n'
+}
+
+cmd_fetch() {
+  need_project "$1"
+  [ -d "$(workspace "$1")/.git" ] || die "'$1' isn't a git repository."
+  echo "Fetching origin for $1 ($(hostgit "$1" remote get-url origin))." >&2
+  hostgit "$1" fetch --prune --no-recurse-submodules origin
+}
+
+cmd_push() {
+  local name="$1" branch="${2:-}" default ahead
+  need_project "$name"
+  [ -d "$(workspace "$name")/.git" ] || die "'$name' isn't a git repository."
+  [ -n "$branch" ] || branch="$(hostgit "$name" symbolic-ref --quiet --short HEAD)" ||
+    die "'$name' is on no branch; name the branch: cl push $name <branch>"
+  git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "'$branch' isn't a branch name."
+  hostgit "$name" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null ||
+    die "'$name' has no branch '$branch'."
+  default="$(hostgit "$name" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')"
+  if [ "$branch" = "$default" ] || protected_branches | grep -qx -- "$branch"; then
+    die "'$branch' is a protected branch; cl push sends feature branches only." \
+        "Push it yourself, in your own terminal, if you mean to."
+  fi
+  ahead="$(hostgit "$name" rev-list --count "refs/heads/$branch" --not --remotes=origin 2>/dev/null || echo '?')"
+  echo "Pushing $branch ($ahead new commit(s)) to $(hostgit "$name" remote get-url origin). No force." >&2
+  hostgit "$name" push --no-recurse-submodules origin "refs/heads/$branch:refs/heads/$branch"
+}
+
 cmd_runs() {
   local dir="$STATE/runs" f id st
   [ -d "$dir" ] || { echo "No task runs yet."; return; }
@@ -515,6 +565,10 @@ case "$cmd" in
     [ $# -ge 2 ] || die "usage: cl $cmd <name> <text...>"; need_vm; "cmd_$cmd" "$@" ;;
   read|wait)
     [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl $cmd <name> [<n>]"; need_vm; "cmd_$cmd" "$@" ;;
+  fetch)
+    [ $# -eq 1 ] || die "usage: cl fetch <name>"; cmd_fetch "$1" ;;
+  push)
+    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl push <name> [<branch>]"; cmd_push "$@" ;;
   runs) cmd_runs "${1:-}" ;;
   result) cmd_result "${1:-}" ;;
   *) usage >&2; exit 2 ;;
