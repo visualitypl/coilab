@@ -43,6 +43,11 @@ reported to coi upstream.
   context with you or with each other.
 - Pushes from workers wait for the developer's 1Password approval. Say so
   when a task will push, so they expect the prompt.
+- A session doesn't end by itself: the worker stays at its prompt. Once
+  its report is in and nothing more is going to it (the PR is opened from
+  the Mac, so it doesn't count), write the outcome to the project's note
+  and `coilab stop` the session you started; say so. Later work starts a
+  new session, which knows only the repository and what you tell it.
 - Ask before `coilab stop` on a session you didn't start: the developer may
   be in it.
 - **Several hubs run at once**, one per terminal window, each with its own
