@@ -34,10 +34,10 @@ systemctl start postgresql
 su - postgres -c "psql -tc \"SELECT 1 FROM pg_roles WHERE rolname='${CODE_USER}'\" | grep -q 1 || createuser --superuser ${CODE_USER}"
 systemctl stop postgresql
 
-# System libraries for Playwright's Chromium (system tests, JS tests in
-# browser mode). The browsers themselves follow each project's Playwright
-# version: `pnpm exec playwright install chromium`. Uses the system Node.
-npx -y playwright@latest install-deps chromium
+# Chromium's system libraries (system tests, JS tests in browser mode) come
+# with coi-base, which installs a Chromium for screenshots. The browsers for
+# tests follow each project's Playwright version:
+# `pnpm exec playwright install chromium`.
 
 # Ruby via mise. Projects' .ruby-version is honored through
 # MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS (coi/profiles/base/config.toml).

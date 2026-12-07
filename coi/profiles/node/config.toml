@@ -1,5 +1,5 @@
 # Node / Next.js / React: coi-default ships Node LTS; coi-node adds
-# Playwright's system libraries.
+# nothing beyond coi-base (which has Chromium's system libraries).
 # Project versions follow .node-version/.nvmrc (after `mise install`).
 inherits = "base"
 context = "CONTEXT.md"

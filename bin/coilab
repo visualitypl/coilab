@@ -47,6 +47,10 @@ Interactive sessions (Claude in the container's tmux, bypass mode):
                                       (text "-" reads it from stdin)
   cl read <name> [<lines>]            print the session's screen (+ scrollback lines)
   cl wait <name> [<seconds>]          wait until Claude is idle (default 900 s), then read
+  cl shot <name> [<url|/path|/file.png>] [--no-open]
+                                      screenshot of the app running in the container
+                                      (or a PNG the worker saved there), copied to
+                                      hub/shots/<name>/ and opened on the Mac
   cl stop <name>                      stop the container (state is kept)
 
 Unattended tasks (headless `claude -p`, no questions asked):
@@ -432,6 +436,37 @@ cmd_wait() {
   die "still busy after ${timeout}s (screen above)."
 }
 
+# A screenshot from a project's running container, copied to the Mac
+# (hub/shots/<project>/) and opened there. The argument is a URL or a path
+# of the app (taken by coi-screenshot in the container, default "/"), or a
+# PNG the worker already saved in the container.
+cmd_shot() {
+  local name="$1" what="${2:-/}" open_it=true c remote dir file
+  if [ "${3:-}" = --no-open ] || [ "${COILAB_WINDOW:-1}" = 0 ]; then open_it=false; fi
+  need_project "$name"
+  case "$(state "$name")" in
+    session|busy) ;;
+    *) die "'$name' isn't running: cl start $name, and have the worker start the app." ;;
+  esac
+  c="$(container "$name")"
+  case "$what" in
+    /*.png) remote="$what" ;;
+    *)
+      remote="$(vm incus exec "$c" --user "$CODE_UID" --group "$CODE_UID" --env HOME=/home/code -- \
+        bash -lc 'command -v coi-screenshot >/dev/null || exit 127; coi-screenshot "$1" 2>/dev/null' _ "$what")" || {
+        [ $? -ne 127 ] || die "this container's image has no coi-screenshot (built before it was added)." \
+          "Rebuild the images (./setup.sh after a coi upgrade, or coi build --force) and recreate the container."
+        die "the screenshot of '$what' failed; is the app running in the container?"
+      } ;;
+  esac
+  dir="$LAB/hub/shots/$name"; mkdir -p "$dir"
+  file="$dir/$(date +%Y%m%d-%H%M%S)-$(basename "$remote")"
+  vm incus exec "$c" -- cat "$remote" > "$file" && [ -s "$file" ] ||
+    { rm -f "$file"; die "no file $remote in the container."; }
+  if $open_it; then open "$file" >/dev/null 2>&1 || true; fi
+  echo "$file"
+}
+
 cmd_stop() {
   need_project "$1"
   case "$(state "$1")" in
@@ -565,6 +600,9 @@ case "$cmd" in
     [ $# -ge 2 ] || die "usage: cl $cmd <name> <text...>"; need_vm; "cmd_$cmd" "$@" ;;
   read|wait)
     [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl $cmd <name> [<n>]"; need_vm; "cmd_$cmd" "$@" ;;
+  shot)
+    [ $# -ge 1 ] && [ $# -le 3 ] || die "usage: cl shot <name> [<url|/path|/file.png>] [--no-open]"
+    need_vm; cmd_shot "$@" ;;
   fetch)
     [ $# -eq 1 ] || die "usage: cl fetch <name>"; cmd_fetch "$1" ;;
   push)

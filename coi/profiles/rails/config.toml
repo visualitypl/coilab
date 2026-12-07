@@ -1,5 +1,5 @@
 # Rails: Ruby (mise), PostgreSQL, MongoDB, Redis, memcached, libvips,
-# overmind and Playwright's system libraries baked into coi-rails.
+# and overmind baked into coi-rails.
 inherits = "base"
 context = "CONTEXT.md"
 

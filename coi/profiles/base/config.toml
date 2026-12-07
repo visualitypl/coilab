@@ -20,6 +20,10 @@ script = "build.sh"
 PATH = "/home/code/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
 # Honor .ruby-version / .node-version / .nvmrc / .python-version in projects.
 MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS = "ruby,node,python"
+# Selenium asks this instead of its own selenium-manager, which has no
+# linux-arm64 build: it answers with the image's chromedriver and Chromium
+# (build.sh).
+SE_MANAGER_PATH = "/usr/local/bin/coi-selenium-manager"
 
 [ports]
 pool = 3                     # free identity-mapped ports, listed in COI_PORTS

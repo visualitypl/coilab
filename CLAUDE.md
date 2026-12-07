@@ -55,6 +55,12 @@ reported to coi upstream.
     account). Workers push themselves, and each push waits for the
     developer's approval. Say so when a task will push, so they expect the
     prompt; prefer a session, where the window shows what git is doing.
+- To show the developer how something looks, have the worker start the app
+  and take screenshots (`coi-screenshot` in every container; the worker's
+  context explains it, including pages behind a sign-in), then fetch them
+  with `coilab shot <name> <file.png>`: it opens them on the Mac, and you
+  can Read the copy in `hub/shots/` to check it first. For a page that
+  needs no sign-in, `coilab shot <name> /path` does both steps.
 - A session doesn't end by itself: the worker stays at its prompt. Once
   its report is in and nothing more is going to it (the PR is opened from
   the Mac, so it doesn't count), write the outcome to the project's note
@@ -106,6 +112,7 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab runs [<name>]`, `coilab result <id>` | task runs; a run's final answer |
 | `coilab fetch <name>` | `git fetch origin` in the project, run on the Mac |
 | `coilab push <name> [<branch>]` | push a feature branch from the Mac (default: the current one); refuses protected branches and the default branch, never forces |
+| `coilab shot <name> [<url\|/path\|/file.png>] [--no-open]` | screenshot of the app running in the container, or a PNG the worker saved there, copied to `hub/shots/<name>/` and opened on the Mac; prints the file's path |
 | `coilab stop <name>` | stop the container; gems, DB and files stay |
 
 The developer gives you a folder or a repo, not a stack: there is no default

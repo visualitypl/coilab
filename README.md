@@ -116,9 +116,9 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, 1Password agent socket, `COI_CONFIG`, `SSH_AUTH_SOCK` |
 | `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, Claude token, model and effort, protected branches, SSH agent forwarding, monitoring, secret masks |
-| `coi/profiles/base/` | `coi-base` image (coi-default + jq + standalone pnpm + GitHub host keys + git SSH wrapper + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
-| `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, MongoDB, Redis, memcached, libvips, overmind, Playwright's system libraries; port 3000 and 4 pool ports |
-| `coi/profiles/node/` | `coi-node` image: Playwright's system libraries; ports 3000 and 5173 |
+| `coi/profiles/base/` | `coi-base` image (coi-default + jq + standalone pnpm + GitHub host keys + git SSH wrapper + Claude status line + a headless Chromium with `coi-screenshot`, and a matching chromedriver so Selenium works on arm64) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
+| `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, MongoDB, Redis, memcached, libvips, overmind; port 3000 and 4 pool ports |
+| `coi/profiles/node/` | `coi-node` image: Node from coi-base, nothing added; ports 3000 and 5173 |
 | `coi/profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
 | `coi/profiles/python/` | `coi-python` image: uv; port 8000 |
 | `home/.claude/settings.json` | Claude Code settings seeded into every container (claude.ai connectors off, status line from `coi-base`) |
@@ -348,6 +348,14 @@ work stands in `hub/STATUS.md` (and details per project in
 `hub/<project>.md`). You see it as a board, with each project's state, when
 you start a hub; `cl status` prints it at any time, and `cl status --watch`
 in a spare terminal window keeps it on screen, redrawn every 5 seconds.
+
+**Screenshots.** Every container has a headless Chromium and
+`coi-screenshot <url or /path> [<file.png>]`, so a worker can look at the
+page it built. To see it yourself: `cl shot <project> /some/path` takes a
+screenshot of the app running in the container, copies it to
+`hub/shots/<project>/` and opens it; `cl shot <project> /tmp/coi-shots/x.png`
+fetches one the worker took (it writes a short Playwright script for pages
+behind a sign-in).
 
 The same commands, by hand (`cl` = `coilab`; `cl help` lists all):
 

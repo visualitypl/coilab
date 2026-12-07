@@ -194,3 +194,80 @@ BRANCH_SEG=""
 printf '%s\n' "${GRAY}${DIR_NAME}${RESET}${BRANCH_SEG}${SEP}${CYAN}${MODEL}${RESET}${SEP}${MAGENTA}${EFFORT_DISP}${RESET}${SEP}$(ctx_seg "$CTX_PCT" "$CTX_USED" "$CTX_SIZE")${SEP}$(usage_seg "5h" "$FIVE_PCT" "$FIVE_RESET")${SEP}$(usage_seg "7d" "$WEEK_PCT" "$WEEK_RESET")"
 STATUSLINE
 chmod 755 /usr/local/bin/claude-statusline
+
+# >>> screenshots
+# A headless Chromium and `coi-screenshot` in every image, so a worker can
+# look at the page it built and the hub can show it to the developer
+# (`coilab shot`). It is Playwright's own Chromium, kept in /opt/coi-browsers
+# apart from the browsers a project's Playwright version installs for its
+# tests (~/.cache/ms-playwright). Uses the system Node.
+npm install -g --silent --no-fund --no-audit playwright
+PLAYWRIGHT_BROWSERS_PATH=/opt/coi-browsers playwright install --with-deps chromium
+chmod -R a+rX /opt/coi-browsers
+cat > /usr/local/bin/coi-screenshot <<'SHOT'
+#!/usr/bin/env bash
+# coi-screenshot [--viewport <W>x<H>] [--no-full-page] [--wait <ms>] <url> [<file.png>]
+# Saves a PNG of the page and prints its path. <url> may be a path such as
+# /projects: it is then taken on http://localhost:${PORT:-3000}.
+set -euo pipefail
+viewport=1280,800 full=--full-page wait_ms=800
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --viewport) viewport="${2/x/,}"; shift 2 ;;
+    --no-full-page) full=""; shift ;;
+    --wait) wait_ms="$2"; shift 2 ;;
+    -h|--help) sed -n '2,4p' "$0" | sed 's/^# //'; exit 0 ;;
+    *) break ;;
+  esac
+done
+[ $# -ge 1 ] || { sed -n '2,4p' "$0" | sed 's/^# //' >&2; exit 2; }
+url="$1"
+out="${2:-/tmp/coi-shots/$(date +%Y%m%d-%H%M%S).png}"
+case "$url" in
+  http://*|https://*|file://*) ;;
+  /*) url="http://localhost:${PORT:-3000}$url" ;;
+  *) url="http://$url" ;;
+esac
+mkdir -p "$(dirname "$out")"
+PLAYWRIGHT_BROWSERS_PATH=/opt/coi-browsers playwright screenshot --browser chromium \
+  --viewport-size "$viewport" $full --wait-for-timeout "$wait_ms" "$url" "$out" >&2
+echo "$out"
+SHOT
+chmod 755 /usr/local/bin/coi-screenshot
+# <<< screenshots
+
+# >>> selenium
+# Selenium (Rails system tests, Capybara) with the same Chromium. Selenium
+# asks its selenium-manager for a driver and a browser, and the one shipped
+# in its packages has no linux-arm64 build. So: a chromedriver of exactly
+# this Chromium's version, a `google-chrome` command, and a stand-in
+# manager that answers with those two; SE_MANAGER_PATH (config.toml) makes
+# Selenium call it. --no-sandbox: Chrome's sandbox needs user namespaces,
+# which an unprivileged container doesn't give.
+chrome_bin="$(ls /opt/coi-browsers/chromium-*/chrome-linux*/chrome | head -1)"
+chrome_version="$("$chrome_bin" --version | grep -oE '[0-9]+(\.[0-9]+){3}')"
+case "$(uname -m)" in aarch64|arm64) cft=linux-arm64 ;; *) cft=linux64 ;; esac
+curl -fsSL --retry 5 --retry-delay 5 -o /tmp/chromedriver.zip \
+  "https://storage.googleapis.com/chrome-for-testing-public/${chrome_version}/${cft}/chromedriver-${cft}.zip"
+apt-get install -y -qq unzip
+unzip -q -o -j /tmp/chromedriver.zip "chromedriver-${cft}/chromedriver" -d /usr/local/bin
+chmod 755 /usr/local/bin/chromedriver && rm -f /tmp/chromedriver.zip
+printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$chrome_bin" > /usr/local/bin/google-chrome
+chmod 755 /usr/local/bin/google-chrome
+cat > /usr/local/bin/coi-selenium-manager <<'MANAGER'
+#!/bin/sh
+# Stand-in for selenium-manager (SE_MANAGER_PATH): instead of downloading,
+# report the chromedriver and Chromium installed in the image.
+case " $* " in
+  *" firefox "*|*" edge "*|*" MicrosoftEdge "*|*" safari "*|*" iexplorer "*)
+    printf '{"logs":[],"result":{"code":65,"message":"only Chrome is installed in this container (chromedriver + google-chrome)","driver_path":"","browser_path":""}}\n'
+    exit 65 ;;
+esac
+printf '{"logs":[],"result":{"code":0,"message":"","driver_path":"%s","browser_path":"%s"}}\n' \
+  /usr/local/bin/chromedriver /usr/local/bin/google-chrome
+MANAGER
+chmod 755 /usr/local/bin/coi-selenium-manager
+chromedriver --version
+google-chrome --version
+coi-selenium-manager --browser chrome
+# <<< selenium
