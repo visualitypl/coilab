@@ -40,6 +40,7 @@ Interactive sessions (Claude in the container's tmux, bypass mode):
                                       watch or answer in; COILAB_WINDOW=0 does the same
                                       as --no-window
   cl attach <name>                    attach this terminal to a running session
+  cl window <name>                    open a new terminal window attached to it
   cl send <name> <text...>            type a message into the session and press Enter
                                       (text "-" reads it from stdin)
   cl read <name> [<lines>]            print the session's screen (+ scrollback lines)
@@ -276,6 +277,13 @@ cmd_start() {
   fi
 }
 
+cmd_window() {
+  need_project "$1"; need_session "$1"
+  COILAB_WINDOW=1 open_window "$1" ||
+    die "can't open a window from here (needs iTerm2 or Terminal)." "In a terminal: cl attach $1"
+  echo "Opened a window attached to $1."
+}
+
 cmd_attach() {
   need_project "$1"
   # A session that is still starting has no tmux yet: give it a minute.
@@ -407,7 +415,7 @@ case "$cmd" in
     { [ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = --no-window ]; }; } ||
       die "usage: cl start <name> [--no-window]"
     need_vm; cmd_start "$@" ;;
-  shell|attach|stop)
+  shell|attach|stop|window)
     [ $# -eq 1 ] || die "usage: cl $cmd <name>"; need_vm; "cmd_$cmd" "$1" ;;
   send|task)
     [ $# -ge 2 ] || die "usage: cl $cmd <name> <text...>"; need_vm; "cmd_$cmd" "$@" ;;

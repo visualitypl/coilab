@@ -56,6 +56,7 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab ls` | projects with profile and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
 | `coilab start <name> [--no-window]` | interactive session in the background; opens a terminal window on the Mac attached to it (iTerm2 or Terminal), where the developer watches and can type |
+| `coilab window <name>` | open another window attached to a running session (the developer closed theirs and the worker has a question for them, or is about to push) |
 | `coilab send <name> <text>` / `-` (stdin) | type a message into the session and press Enter |
 | `coilab wait <name> [<s>]` | wait until the worker is idle, print its screen |
 | `coilab read <name> [<lines>]` | print its screen now (plus scrollback lines) |

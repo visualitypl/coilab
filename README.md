@@ -326,7 +326,8 @@ Two ways to hand out work:
   answer yourself, and see what git is doing when 1Password asks for the
   GitHub key. The first time, macOS asks whether your terminal may control
   itself. Closing the window or Ctrl-b d only detaches; `cl attach
-  <project>` attaches again from any terminal. You and the hub share one
+  <project>` attaches again from any terminal, and `cl window <project>`
+  opens a new attached window. You and the hub share one
   input line: tell the hub when you take over.
 
 The same commands, by hand (`cl` = `coilab`; `cl help` lists all):
