@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
 # Builds coi-node on top of coi-base, i.e. coi-default (which already ships
-# Node LTS and mise).
+# Node LTS and mise; coi-base fixes pnpm).
 set -euo pipefail
 
-CODE_USER=code
-
-# coi-default installs pnpm as `npm:pnpm`; from pnpm 12 the npm package is a
-# stub that its postinstall replaces with a native binary, which doesn't
-# happen under mise (`pnpm -v` → SyntaxError). Use mise's standalone pnpm.
-su - "$CODE_USER" -c "mise unuse --global npm:pnpm && mise use --global pnpm@latest"
-su - "$CODE_USER" -c "mise exec -- pnpm --version"
+# System libraries for Playwright's Chromium (Playwright tests, Vitest browser
+# mode). The browsers themselves follow each project's Playwright version:
+# `pnpm exec playwright install chromium`. Uses the system Node (root's npx).
+npx -y playwright@latest install-deps chromium
 
 echo "coi-node build done"

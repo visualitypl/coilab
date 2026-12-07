@@ -97,3 +97,12 @@ belongs to the coi author.
 23. **`coi update patterns` fails for good once `~/.coi/sigma` diverges**
     from upstream ("Not possible to fast-forward"). Could it reset the cache
     instead?
+24. **`coi tmux send` passes the text through a shell** (v0.18.0,
+    `internal/cli/tmux.go`, `tmuxSendKeysCmd`): it formats the command with
+    Go's `%q` into a `bash -c` string (`ExecCommand`), so `$VAR`, `$(...)` and backticks in the
+    message are expanded in the container before tmux types it, and a
+    newline arrives as a literal `\n`. Could it pass `send-keys -l` its
+    arguments directly (or use `set-buffer` + `paste-buffer -p`, which also
+    keeps a multi-line message in one input)? *Here: `coilab send` does the
+    latter through `coi container exec --capture --format raw`, which passes
+    arguments without a shell.*

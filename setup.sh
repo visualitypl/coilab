@@ -15,7 +15,7 @@
 # The README lists the same steps for doing them by hand.
 set -euo pipefail
 
-COI_VERSION="v0.16.0"
+COI_VERSION="v0.18.0"
 COI_REPO="coipond/coi"   # moved from mensfeld/code-on-incus in v0.14.0
 ALL_STACKS=(rails node rust python)
 # Containers live in one storage pool in the VM; the VM's disk is the pool
@@ -26,7 +26,7 @@ VM_OVERHEAD_GIB=30
 VM="${COI_VM:-coi}"
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
-PROJECTS="$HOME/coi/projects"
+PROJECTS="$HOME/coilab/projects"
 TOKEN_FILE="$REPO/home/.claude-oauth-token"
 AGENT_LINK="$HOME/.ssh/coi-agent.sock"   # lima.yaml forwards this into the VM
 OP_APP="/Applications/1Password.app"
@@ -140,32 +140,31 @@ if ! xcode-select -p >/dev/null 2>&1; then
 fi
 note "Command Line Tools (git): installed."
 
-# lima.yaml mounts ~/coi/configuration/{coi,home} and ~/coi/projects.
-if [ "$REPO" != "$HOME/coi/configuration" ]; then
-  [ ! -e "$HOME/coi/configuration" ] ||
+# lima.yaml mounts ~/coilab/{coi,home} and ~/coilab/projects.
+if [ "$REPO" != "$HOME/coilab" ]; then
+  [ ! -e "$HOME/coilab" ] ||
     die "this copy is at $REPO, but the VM reads its configuration from" \
-        "~/coi/configuration, which already exists. Run ./setup.sh from there," \
+        "~/coilab, which already exists. Run ./setup.sh from there," \
         "and delete this copy if you don't need it."
-  step "Moving this repository to ~/coi/configuration"
-  note "The VM reads its configuration from exactly ~/coi/configuration, so setup"
+  step "Moving this repository to ~/coilab"
+  note "The VM reads its configuration from exactly ~/coilab, so setup"
   note "moves this repository there (moved, not copied):"
   note "  from: $REPO"
-  note "  to:   $HOME/coi/configuration"
+  note "  to:   $HOME/coilab"
   note "Afterwards $REPO no longer exists. Your terminal stays in that"
-  note "deleted folder: when setup finishes, run  cd ~/coi/configuration"
+  note "deleted folder: when setup finishes, run  cd ~/coilab"
   [ -t 0 ] ||
     die "moving the repository needs your confirmation; run ./setup.sh in a terminal," \
-        "or move it yourself:  mv \"$REPO\" ~/coi/configuration"
+        "or move it yourself:  mv \"$REPO\" ~/coilab"
   pause "Press Enter to move it"
-  mkdir -p "$HOME/coi"
-  mv "$REPO" "$HOME/coi/configuration" ||
+  mv "$REPO" "$HOME/coilab" ||
     die "couldn't move the repository (error above). Move it yourself:" \
-        "  mv \"$REPO\" ~/coi/configuration" \
-        "then run ~/coi/configuration/setup.sh"
-  note "Moved. Continuing from ~/coi/configuration."
-  COI_SETUP_MOVED_FROM="$REPO" exec "$HOME/coi/configuration/setup.sh" ${ARGS[@]+"${ARGS[@]}"}
+        "  mv \"$REPO\" ~/coilab" \
+        "then run ~/coilab/setup.sh"
+  note "Moved. Continuing from ~/coilab."
+  COI_SETUP_MOVED_FROM="$REPO" exec "$HOME/coilab/setup.sh" ${ARGS[@]+"${ARGS[@]}"}
 fi
-note "This repository is at ~/coi/configuration, where the VM expects it."
+note "This repository is at ~/coilab, where the VM expects it."
 
 # Homebrew installs Lima, 1Password and the GitHub CLI.
 if ! command -v brew >/dev/null; then
@@ -208,13 +207,14 @@ fi
 mkdir -p "$PROJECTS"
 note "Lima $(limactl --version | awk '{print $NF}') is installed. Put project clones in $PROJECTS."
 
-# The `coi` command on the Mac (mac/coi.sh): runs coi in the VM, in the
-# current folder. Loaded only while the file exists.
-if ! grep -qsF 'coi/configuration/mac/coi.sh' "$HOME/.zshrc"; then
+# Mac commands (mac/coilab.sh): `coilab` (alias `cl`), which starts and
+# drives project sessions, and `coi`, which runs coi in the VM in the current
+# folder. Loaded only while the file exists.
+if ! grep -qsF 'coilab/mac/coilab.sh' "$HOME/.zshrc"; then
   # shellcheck disable=SC2016  # written literally, expanded by zsh later
-  printf '\n%s\n' '[ -f "$HOME/coi/configuration/mac/coi.sh" ] && . "$HOME/coi/configuration/mac/coi.sh"   # coi command (coi configuration)' >> "$HOME/.zshrc"
-  note "Added a 'coi' command to ~/.zshrc (from mac/coi.sh): in a project folder,"
-  note "'coi shell' starts a session in the VM. It works in terminals opened from now on."
+  printf '\n%s\n' '[ -f "$HOME/coilab/mac/coilab.sh" ] && . "$HOME/coilab/mac/coilab.sh"   # coilab, cl and coi commands' >> "$HOME/.zshrc"
+  note "Added the 'coilab' (short: 'cl') and 'coi' commands to ~/.zshrc (mac/coilab.sh)."
+  note "They work in terminals opened from now on."
 fi
 
 step "GitHub access for containers"
@@ -278,7 +278,7 @@ if [ "$agent" = 1password ]; then
   if [ ! -e "$OP_AGENT_TOML" ]; then
     mkdir -p "$(dirname "$OP_AGENT_TOML")"
     cat > "$OP_AGENT_TOML" <<EOF
-# Written by ~/coi/configuration/setup.sh. coi containers can use every key
+# Written by ~/coilab/setup.sh. coi containers can use every key
 # this agent offers, so it offers only the keys in the "$OP_VAULT" vault.
 [[ssh-keys]]
 vault = "$OP_VAULT"
@@ -340,7 +340,14 @@ if ! limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
       done
     fi
   fi
-  limactl create --name "$VM" --tty=false --disk "$((pool_gib + VM_OVERHEAD_GIB))" "$REPO/lima.yaml"
+  # Size the VM from this Mac: half its memory (at least 6 GiB), and all
+  # CPUs but two (at least 4). Change later with limactl edit (CLAUDE.md).
+  mac_gib=$(( $(sysctl -n hw.memsize) / 1024 / 1024 / 1024 ))
+  vm_mem=$(( mac_gib / 2 )); [ "$vm_mem" -ge 6 ] || vm_mem=6
+  vm_cpus=$(( $(sysctl -n hw.ncpu) - 2 )); [ "$vm_cpus" -ge 4 ] || vm_cpus=4
+  note "The VM gets $vm_cpus CPUs and $vm_mem GiB of memory (this Mac: $mac_gib GiB)."
+  limactl create --name "$VM" --tty=false --cpus "$vm_cpus" --memory "$vm_mem" \
+    --disk "$((pool_gib + VM_OVERHEAD_GIB))" "$REPO/lima.yaml"
 fi
 vm_running || limactl start "$VM"
 note "The VM is running."
@@ -734,7 +741,7 @@ fi
 
 step "Test session"
 # Starts a throwaway container the way a real session does: from a folder in
-# ~/coi/projects, which must reach the container as /workspace. Catches a
+# ~/coilab/projects, which must reach the container as /workspace. Catches a
 # missing projects mount and containers that don't start.
 if [ -s "$TOKEN_FILE" ]; then
   check_dir="$PROJECTS/smoke-setup"
@@ -787,8 +794,8 @@ fi
 if [ -n "${COI_SETUP_MOVED_FROM:-}" ]; then
   echo
   printf '\033[1mThis repository was moved\033[0m from %s\n' "$COI_SETUP_MOVED_FROM"
-  echo "to ~/coi/configuration, its only copy now. This terminal is still in the old,"
-  echo "deleted folder; run:  cd ~/coi/configuration"
+  echo "to ~/coilab, its only copy now. This terminal is still in the old,"
+  echo "deleted folder; run:  cd ~/coilab"
 fi
 echo
 echo "Next, on the Mac:"
@@ -796,20 +803,20 @@ if [ "$agent" != none ]; then
   cat <<EOF
   1. Give the containers' GitHub account access to each repo you trust agents with.
      You need admin rights on the repo (it uses the GitHub CLI signed in above).
-     From ~/coi/configuration:
+     From ~/coilab:
        ./github-access.sh grant <containers-account> <owner>/<repo>
      Then accept the invitation on GitHub, signed in as the containers' account.
      Not an admin? Ask one to invite that account to the repo.
-  2. Start a session in a clone of the project:
+  2. Add a project and open a session in it:
 EOF
 else
-  echo "  Start a session in a clone of the project:"
+  echo "  Add a project and open a session in it:"
 fi
 cat <<EOF
-       git clone git@github.com:<owner>/<project>.git ~/coi/projects/<project>
-       cd ~/coi/projects/<project>
-       coi shell                  # Rails; another installed stack: add --profile <stack>
-     In a new terminal ('coi' runs coi in the VM; this one doesn't know it yet).
-     Projects must be in ~/coi/projects: the VM sees no other folder.
-     Installed stacks: ${wanted[*]:-none}. Add more: ./setup.sh --add-stack <stack>
+       cl new <project> git@github.com:<owner>/<project>.git --profile <stack>
+       cl shell <project>         # interactive; or start the hub: cd ~/coilab && claude
+     In a new terminal ('cl' = 'coilab'; this one doesn't know it yet). 'cl help'
+     lists the rest. Projects live in ~/coilab/projects: the VM sees no other folder.
+     Installed stacks: ${wanted[*]:-none}, plus 'base' for projects without code.
+     Add more: ./setup.sh --add-stack <stack>
 EOF

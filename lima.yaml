@@ -2,12 +2,14 @@
 # (the lima-smoke CI lane) and the wiki's macOS Setup Guide.
 # Differences from upstream:
 #   - vmType vz + aarch64 image (Apple Silicon; upstream CI: qemu + x86_64)
-#   - instead of the whole ~, only ~/coi/configuration/{coi,home} and ~/coi/projects are shared
+#   - instead of the whole ~, only ~/coilab/{coi,home} and ~/coilab/projects are shared
 vmType: vz
 images:
   - location: "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-arm64.img"
     arch: aarch64
 
+# Fallbacks: setup.sh sizes the VM from the Mac at creation (half the memory,
+# all CPUs but two) with `limactl create --cpus --memory`.
 cpus: 6
 memory: "6GiB"
 # The container pool (default 250GiB) + 30GiB. setup.sh asks for the pool size
@@ -18,16 +20,16 @@ mountType: "virtiofs"
 mounts:
   # Trusted coi config + profiles. Read-only: nothing in the VM can alter it;
   # edit on the Mac.
-  - location: "~/coi/configuration/coi"
+  - location: "~/coilab/coi"
     writable: false
   # Seed for every container's Claude: coi treats each virtiofs mount under
   # /Users as a Mac-home candidate and copies <mount>/.claude +
   # <mount>/.claude.json from the first non-empty one
   # (internal/vmhost/machome.go). Only this mount has them. coi only reads it.
-  - location: "~/coi/configuration/home"
+  - location: "~/coilab/home"
     writable: false
   # Project checkouts; each `coi shell` mounts one of them as /workspace.
-  - location: "~/coi/projects"
+  - location: "~/coilab/projects"
     writable: true
 
 # The SSH agent for containers: ~/.ssh/coi-agent.sock on the Mac, a link
@@ -56,7 +58,7 @@ provision:
         sed -i "/^$1=/d" /etc/environment
         echo "$1=$2" >> /etc/environment
       }
-      set_env COI_CONFIG "/Users/{{.User}}/coi/configuration/coi/config.toml"
+      set_env COI_CONFIG "/Users/{{.User}}/coilab/coi/config.toml"
       set_env SSH_AUTH_SOCK "{{.Home}}/.ssh/coi-agent.sock"
 
 # We use Incus inside the guest; skip Lima's containerd provisioning entirely.

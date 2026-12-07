@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+# coilab (alias cl): start and drive Claude Code sessions in coi containers
+# from the Mac. One project = one folder in ~/coilab/projects = one persistent
+# coi container (slot 1), where Claude runs in bypass mode in coi's tmux
+# session. The hub (Claude in ~/coilab) and you use the same commands.
+#
+# Everything goes through coi in the Lima VM: coi shell/run/attach for
+# sessions, coi container exec for tmux I/O. State kept on the Mac, in
+# ~/coilab/state/ (not in git): each project's profile and the task logs.
+# Runs under macOS's bash 3.2.
+set -euo pipefail
+
+LAB="$(cd "$(dirname "$0")/.." && pwd -P)"
+PROJECTS="$LAB/projects"
+STATE="$LAB/state"
+VM="${COI_VM:-coi}"
+CODE_UID=1000          # the container's `code` user, who owns coi's tmux server
+DEFAULT_PROFILE=base
+
+die() { printf 'coilab: %s\n' "$1" >&2; shift; local l; for l in "$@"; do printf '        %s\n' "$l" >&2; done; exit 1; }
+usage() {
+  cat <<'EOF'
+coilab (alias cl) - Claude sessions in coi containers, one per project
+
+Projects:
+  cl ls                               projects, their profile and state
+  cl new <name> [<git-url>] [--profile <p>]
+                                      clone (or create, or adopt an existing folder)
+                                      ~/coilab/projects/<name>; profile: base (default),
+                                      rails, node, python, rust, hardened...
+
+Interactive sessions (Claude in the container's tmux, bypass mode):
+  cl shell <name>                     open it in this terminal (start or attach);
+                                      detach with Ctrl-b d, end it with `close`
+  cl start <name>                     start it in the background
+  cl attach <name>                    attach this terminal to a running session
+  cl send <name> <text...>            type a message into the session and press Enter
+                                      (text "-" reads it from stdin)
+  cl read <name> [<lines>]            print the session's screen (+ scrollback lines)
+  cl wait <name> [<seconds>]          wait until Claude is idle (default 900 s), then read
+  cl stop <name>                      stop the container (state is kept)
+
+Unattended tasks (headless `claude -p`, no questions asked):
+  cl task <name> <prompt...>          run in the background; prints the run id
+                                      (prompt "-" reads it from stdin)
+  cl runs [<name>]                    task runs: id, state, exit code
+  cl result <run-id>                  a run's output (Claude's final answer)
+
+A project runs either a session or a task at a time; both use its one container.
+EOF
+}
+
+# --- helpers -------------------------------------------------------------
+
+vm() { limactl shell --workdir / "$VM" -- "$@"; }
+check_name() {
+  [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
+    die "'${1:-}' isn't a project name (letters, digits, . _ -)."
+}
+workspace() { check_name "$1"; printf '%s/%s' "$PROJECTS" "$1"; }
+need_project() {
+  [ -d "$(workspace "$1")" ] || die "no project '$1' in $PROJECTS." "cl new $1 [<git-url>] --profile <p> adds it."
+}
+# coi names a workspace's container coi-<first 8 hex of sha256(path)>-<slot>
+# (internal/session/naming.go); the VM sees projects at their Mac path.
+container() { printf 'coi-%s-1' "$(printf '%s' "$(workspace "$1")" | shasum -a 256 | cut -c1-8)"; }
+tmux_target() { printf '=coi-%s:' "$(container "$1")"; }
+profile_of() {
+  local f="$STATE/profiles/$1"
+  if [ -s "$f" ]; then cat "$f"; else echo "$DEFAULT_PROFILE"; fi
+}
+# Runs tmux as the code user in the project's container, arguments passed
+# as they are (no shell in between).
+ctmux() {
+  local name="$1"; shift
+  vm coi container exec "$(container "$name")" --user "$CODE_UID" --group "$CODE_UID" \
+    --capture --format raw -- tmux "$@"
+}
+
+# State of a project's container: none | stopped | frozen | session | busy
+# (running without coi's tmux session: a task, or a session still starting).
+state() {
+  local c status
+  c="$(container "$1")"
+  status="$(vm incus list --format csv --columns ns 2>/dev/null | awk -F, -v c="$c" '$1 == c {print $2}')"
+  case "$status" in
+    "") echo none ;;
+    RUNNING)
+      if vm coi container exec "$c" --user "$CODE_UID" --group "$CODE_UID" --capture --format raw -- \
+           tmux has-session -t "=coi-$c" >/dev/null 2>&1; then echo session; else echo busy; fi ;;
+    FROZEN) echo frozen ;;
+    *) echo stopped ;;
+  esac
+}
+need_session() {
+  local s; s="$(state "$1")"
+  [ "$s" = session ] || die "'$1' has no running session (state: $s)." "cl start $1 starts one."
+}
+read_text() {   # args, or stdin for "-"
+  if [ "$*" = "-" ]; then cat; else printf '%s' "$*"; fi
+}
+coi_in() {      # coi in the project's folder (its workspace), with its profile
+  local name="$1"; shift
+  local sub="$1"; shift
+  limactl shell --workdir "$(workspace "$name")" "$VM" -- coi "$sub" --profile "$(profile_of "$name")" --slot 1 "$@"
+}
+
+# --- commands ------------------------------------------------------------
+
+cmd_ls() {
+  [ -d "$PROJECTS" ] || { echo "No projects yet: cl new <name> ..."; return; }
+  local containers sessions d name c status st
+  containers="$(vm incus list --format csv --columns ns 2>/dev/null || true)"
+  sessions="$(vm coi tmux list --format json 2>/dev/null || true)"
+  printf '%-28s %-10s %s\n' PROJECT PROFILE STATE
+  for d in "$PROJECTS"/*/; do
+    [ -d "$d" ] || continue
+    name="$(basename "$d")"
+    [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || continue
+    c="$(container "$name")"
+    status="$(awk -F, -v c="$c" '$1 == c {print $2}' <<<"$containers")"
+    case "$status" in
+      "") st=none ;;
+      RUNNING) if grep -q "\"$c\"" <<<"$sessions"; then st=session; else st=busy; fi ;;
+      FROZEN) st="frozen (coi monitor; coi list shows why)" ;;
+      *) st=stopped ;;
+    esac
+    printf '%-28s %-10s %s\n' "$name" "$(profile_of "$name")" "$st"
+  done
+}
+
+cmd_new() {
+  local name="${1:-}" url="" profile="" ws
+  [ -n "$name" ] || die "usage: cl new <name> [<git-url>] [--profile <p>]"
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --profile) [ $# -ge 2 ] || die "--profile needs a name."; profile="$2"; shift ;;
+      --profile=*) profile="${1#--profile=}" ;;
+      -*) die "unknown option '$1'." ;;
+      *) [ -z "$url" ] || die "one git URL only."; url="$1" ;;
+    esac
+    shift
+  done
+  ws="$(workspace "$name")"
+  profile="${profile:-$DEFAULT_PROFILE}"
+  case "$profile" in
+    default|hardened) ;;
+    *) [ -f "$LAB/coi/profiles/$profile/config.toml" ] ||
+         die "no profile '$profile' (coi/profiles/: $(ls "$LAB/coi/profiles" | tr '\n' ' '))." ;;
+  esac
+  mkdir -p "$PROJECTS" "$STATE/profiles"
+  if [ -n "$url" ]; then
+    [ ! -e "$ws" ] || die "$ws already exists."
+    git clone "$url" "$ws"
+  elif [ -d "$ws" ]; then
+    echo "Adopting the existing folder $ws."
+  else
+    mkdir -p "$ws"
+    git -C "$ws" init -q
+    echo "Created $ws (an empty git repository)."
+  fi
+  if [ -d "$ws/.git" ]; then
+    # coi leaves a .codex/ placeholder in the workspace; keep it out of git.
+    grep -qsx '.codex/' "$ws/.git/info/exclude" || echo '.codex/' >> "$ws/.git/info/exclude"
+    # Masked files are empty in the container; keep git from committing that.
+    git -C "$ws" ls-files -- '.kamal/secrets*' | while IFS= read -r f; do
+      git -C "$ws" update-index --skip-worktree -- "$f"
+    done
+  fi
+  printf '%s\n' "$profile" > "$STATE/profiles/$name"
+  echo "Project '$name', profile '$profile'. Next: cl shell $name, cl start $name or cl task $name \"...\""
+}
+
+cmd_shell() {
+  need_project "$1"
+  case "$(state "$1")" in
+    session) exec limactl shell --workdir / "$VM" -- coi attach "$(container "$1")" ;;
+    busy) die "'$1' is busy (a task, or a session still starting); see cl runs $1." ;;
+    frozen) die "'$1' is frozen by coi's security monitor: limactl shell $VM -- coi list" ;;
+  esac
+  coi_in "$1" shell
+}
+
+cmd_start() {
+  need_project "$1"
+  case "$(state "$1")" in
+    session) echo "'$1' already has a session: cl read $1, cl attach $1"; return ;;
+    busy) die "'$1' is busy (a task, or a session still starting); see cl runs $1." ;;
+    frozen) die "'$1' is frozen by coi's security monitor: limactl shell $VM -- coi list" ;;
+  esac
+  coi_in "$1" shell --background
+  echo "Started. cl wait $1 shows when Claude is ready; cl attach $1 to watch."
+}
+
+cmd_attach() {
+  need_project "$1"; need_session "$1"
+  exec limactl shell --workdir / "$VM" -- coi attach "$(container "$1")"
+}
+
+cmd_send() {
+  local name="$1"; shift
+  need_project "$name"; need_session "$name"
+  local text; text="$(read_text "$@")"
+  [ -n "$text" ] || die "nothing to send."
+  # A bracketed paste (-p) keeps a multi-line message in one input; Enter
+  # goes separately so Claude doesn't take it as part of the paste.
+  ctmux "$name" copy-mode -q -t "$(tmux_target "$name")" >/dev/null 2>&1 || true
+  ctmux "$name" set-buffer -b coilab -- "$text" >/dev/null
+  ctmux "$name" paste-buffer -p -d -b coilab -t "$(tmux_target "$name")" >/dev/null
+  sleep 1
+  ctmux "$name" send-keys -t "$(tmux_target "$name")" Enter >/dev/null
+  echo "Sent to $name."
+}
+
+cmd_read() {
+  local name="$1" lines="${2:-0}"
+  need_project "$name"; need_session "$name"
+  [[ "$lines" =~ ^[0-9]+$ ]] || die "lines must be a number."
+  ctmux "$name" capture-pane -p -J -S "-$lines" -t "$(tmux_target "$name")"
+}
+
+cmd_wait() {
+  local name="$1" timeout="${2:-900}" prev="" cur same=0 waited=0
+  need_project "$name"; need_session "$name"
+  # Idle = Claude shows no "esc to interrupt" and the screen stayed the same
+  # for three checks in a row (its spinner and timer change while it works).
+  while [ "$waited" -lt "$timeout" ]; do
+    cur="$(ctmux "$name" capture-pane -p -J -t "$(tmux_target "$name")" 2>/dev/null || true)"
+    if [ -n "$cur" ] && [ "$cur" = "$prev" ] && ! grep -q 'esc to interrupt' <<<"$cur"; then
+      same=$((same + 1))
+      if [ "$same" -ge 2 ]; then printf '%s\n' "$cur"; return 0; fi
+    else
+      same=0
+    fi
+    prev="$cur"; sleep 5; waited=$((waited + 5))
+  done
+  printf '%s\n' "$cur"
+  die "still busy after ${timeout}s (screen above)."
+}
+
+cmd_stop() {
+  need_project "$1"
+  case "$(state "$1")" in
+    none|stopped) echo "'$1' isn't running."; return ;;
+    busy) die "'$1' runs a task; stopping it would cut the task off." "Stop it anyway: limactl shell $VM -- coi container stop $(container "$1")" ;;
+  esac
+  vm coi container stop "$(container "$1")"
+}
+
+cmd_task() {
+  local name="$1"; shift
+  need_project "$name"
+  local s; s="$(state "$name")"
+  case "$s" in
+    none|stopped) ;;
+    session) die "'$name' has an interactive session; give it the task with cl send $name, or end the session first." ;;
+    *) die "'$name' is $s; a task needs it idle (cl runs $name)." ;;
+  esac
+  local prompt; prompt="$(read_text "$@")"
+  [ -n "$prompt" ] || die "empty prompt."
+  local id dir; id="$name-$(date +%Y%m%d-%H%M%S)"; dir="$STATE/runs"
+  mkdir -p "$dir"
+  printf '%s\n' "$prompt" > "$dir/$id.prompt"
+  # Output: Claude's answer in .out, coi's progress in .log, exit code in
+  # .exit once it ends. nohup: it outlives the terminal or Claude call.
+  nohup bash -c '
+    limactl shell --workdir "$1" "$2" -- coi run --profile "$3" --slot 1 --prompt "$(cat "$4.prompt")" \
+      >"$4.out" 2>"$4.log" </dev/null
+    echo $? > "$4.exit"
+  ' coilab-task "$(workspace "$name")" "$VM" "$(profile_of "$name")" "$dir/$id" >/dev/null 2>&1 &
+  echo "$id"
+}
+
+cmd_runs() {
+  local dir="$STATE/runs" f id st
+  [ -d "$dir" ] || { echo "No task runs yet."; return; }
+  printf '%-40s %s\n' RUN STATE
+  for f in "$dir"/${1:-*}-*.prompt; do
+    [ -f "$f" ] || continue
+    id="$(basename "$f" .prompt)"
+    if [ -f "$dir/$id.exit" ]; then
+      st="done (exit $(cat "$dir/$id.exit"))"
+    else
+      st=running
+    fi
+    printf '%-40s %s\n' "$id" "$st"
+  done
+}
+
+cmd_result() {
+  local dir="$STATE/runs" id="${1:-}"
+  [ -n "$id" ] && [ -f "$dir/$id.prompt" ] || die "no run '$id' (cl runs lists them)."
+  if [ ! -f "$dir/$id.exit" ]; then echo "(still running)"; fi
+  cat "$dir/$id.out" 2>/dev/null || true
+  if [ -f "$dir/$id.exit" ] && [ "$(cat "$dir/$id.exit")" != 0 ]; then
+    echo "--- coi log ($dir/$id.log), last lines:"; tail -20 "$dir/$id.log"
+  fi
+}
+
+# --- main ----------------------------------------------------------------
+
+cmd="${1:-help}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  help|-h|--help) usage ;;
+  ls|list) cmd_ls ;;
+  new) cmd_new "$@" ;;
+  shell|start|attach|stop)
+    [ $# -eq 1 ] || die "usage: cl $cmd <name>"; "cmd_$cmd" "$1" ;;
+  send|task)
+    [ $# -ge 2 ] || die "usage: cl $cmd <name> <text...>"; "cmd_$cmd" "$@" ;;
+  read|wait)
+    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl $cmd <name> [<n>]"; "cmd_$cmd" "$@" ;;
+  runs) cmd_runs "${1:-}" ;;
+  result) cmd_result "${1:-}" ;;
+  *) usage >&2; exit 2 ;;
+esac

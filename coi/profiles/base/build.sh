@@ -9,6 +9,13 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq jq git openssh-client curl
 
+# coi-default installs pnpm as `npm:pnpm`; from pnpm 12 the npm package is a
+# stub that its postinstall replaces with a native binary, which doesn't
+# happen under mise (`pnpm -v` → SyntaxError). Use mise's standalone pnpm,
+# here so every stack (Rails apps with a JS toolchain too) gets it.
+su - code -c "mise unuse --global npm:pnpm && mise use --global pnpm@latest"
+su - code -c "mise exec -- pnpm --version"
+
 # GitHub over SSH, through the 1Password agent coi forwards into the
 # container. Host keys come from GitHub's API over HTTPS, so the first
 # connection needs no trust-on-first-use prompt.

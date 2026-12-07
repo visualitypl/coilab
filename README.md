@@ -1,23 +1,29 @@
-# coi configuration
+# coilab
 
-A starter kit for running Claude Code in isolated containers on a Mac, with
+A lab for running all your work through Claude Code on a Mac. Every project
+gets its own isolated container, made with
 [Coi (Code on Incus)](https://github.com/coipond/coi):
-Lima VM → Incus → one system container per project. Claude runs there with
-full autonomy, but sees only that project's folder.
+Lima VM → Incus → one system container per project. There Claude runs with
+full autonomy, without asking about every `grep` or `cd`, but it sees only
+that project's folder. On the Mac, Claude in `~/coilab` is the **hub**: you
+talk to it, and it starts the project sessions, hands them work and brings
+back the results with the `coilab` command (`cl` in your terminal).
 
 ```
-~/coi/
-├── configuration/   ← this repo
-└── projects/        ← project clones, one per folder
+~/coilab/            ← this repo; run `claude` here for the hub
+├── projects/        ← one folder per project (not in git), each its own container
+├── bin/coilab       ← the hub's command, `cl` in your terminal
+├── coi/, home/      ← what the VM and containers see (read-only)
+└── state/, hub/     ← coilab's task logs, the hub's notes (not in git)
 ```
 
-The VM sees only `configuration/coi`, `configuration/home` (both read-only)
-and `projects/` (`lima.yaml`). You edit the configuration on the Mac.
+The VM sees only `coi/`, `home/` (both read-only) and `projects/`
+(`lima.yaml`). You edit the configuration on the Mac.
 
 ## Requirements
 
-- An Apple Silicon Mac. The VM takes 6 CPUs and 6 GiB RAM (`lima.yaml`). Its
-  disk holds a storage pool for every project's container, 250 GiB unless
+- An Apple Silicon Mac. `setup.sh` gives the VM half its memory (at least
+  6 GiB) and all CPUs but two. Its disk holds a storage pool for every project's container, 250 GiB unless
   you pick another size when `setup.sh` asks, plus 30 GiB for Ubuntu and
   the images (about 10 GiB). Both are caps: Mac disk space is used only as
   they fill.
@@ -36,8 +42,8 @@ signed in as you, and Claude Code (to create the token).
 
 ```bash
 xcode-select --install                         # only if git is missing; then wait for it
-git clone <this repo> ~/coi/configuration      # this exact path: lima.yaml mounts it
-cd ~/coi/configuration
+git clone <this repo> ~/coilab                 # this exact path: lima.yaml mounts it
+cd ~/coilab
 ./setup.sh
 ```
 
@@ -50,10 +56,10 @@ installed when its image (`coi-<stack>`) is in the VM. To remove one:
 `limactl shell coi -- incus image delete coi-<stack>`.
 
 Run it in a terminal: it asks for input along the way. Cloned somewhere else
-(GitHub's default is a `coi-configuration` folder), it shows where it is and
-where it must be, then, once you press Enter, moves itself to
-`~/coi/configuration` and continues from there. Afterwards, `cd
-~/coi/configuration`: the old folder is gone.
+(GitHub's default is a folder named after the repo), it shows where it is
+and where it must be, then, once you press Enter, moves itself to
+`~/coilab` and continues from there. Afterwards, `cd ~/coilab`: the old
+folder is gone.
 `setup.sh` takes 20–30 minutes on the first run, mostly for image builds,
 which need no input. At the end it asks for the Claude token (see
 [Claude token](#claude-token)), signs in the GitHub CLI and walks you through
@@ -61,7 +67,7 @@ the GitHub key in 1Password, one step at a time (see
 [GitHub access](#github-access)). It ends with a list of anything still
 missing. You can re-run it at any time: it skips what's done, so it also
 finishes an interrupted setup. Before that list it starts a test container
-from a folder in `~/coi/projects` and checks that the folder is its
+from a folder in `~/coilab/projects` and checks that the folder is its
 `/workspace`.
 
 To start over, `./setup.sh --reset` deletes the VM, with every container,
@@ -86,7 +92,8 @@ Before the first run, look at what you may want to change:
 - `home/.claude/settings.json`: Claude Code settings coi has no option for,
   for every container: dark theme, auto-compact off and two Ruby plugins
   (`ruby-lsp`, `rpi`). Change them to your own taste.
-- `lima.yaml`: CPU and memory of the VM (`setup.sh` asks for the disk).
+- `lima.yaml`: the VM (`setup.sh` sizes CPU and memory from the Mac and
+  asks for the disk).
 
 To give the pool more room later (it never shrinks), with no sessions
 running: `limactl stop coi && limactl edit coi --disk <pool + 30> &&
@@ -97,15 +104,18 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | Path | What it is |
 |---|---|
 | `setup.sh` | Sets up or repairs the VM, coi, the images and 1Password's SSH agent; pins the coi version |
-| `mac/coi.sh` | The `coi` command on the Mac: runs coi in the VM, in the current folder (see "Daily flow") |
+| `bin/coilab` | The `coilab` command (`cl`): projects, sessions and tasks (see "Working with the hub") |
+| `mac/coilab.sh` | Loaded from `~/.zshrc`: `coilab` on PATH, the `cl` alias, and the `coi` command, which runs coi in the VM in the current folder |
+| `.claude/settings.json` | The hub's permissions: `coilab` without prompts, no access to `projects/` |
+| `state/`, `hub/`, `projects/` | Not in git: coilab's profiles and task logs, the hub's notes, the projects |
 | `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, 1Password agent socket, `COI_CONFIG`, `SSH_AUTH_SOCK` |
 | `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, Claude token, model and effort, protected branches, SSH agent forwarding, monitoring, secret masks |
-| `coi/profiles/base/` | `coi-base` image (coi-default + jq + GitHub host keys + git SSH wrapper + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
-| `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, Redis, libvips; port 3000 |
-| `coi/profiles/node/` | `coi-node` image: standalone pnpm; ports 3000 and 5173 |
+| `coi/profiles/base/` | `coi-base` image (coi-default + jq + standalone pnpm + GitHub host keys + git SSH wrapper + Claude status line) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
+| `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, MongoDB, Redis, memcached, libvips, overmind, Playwright's system libraries; port 3000 and 4 pool ports |
+| `coi/profiles/node/` | `coi-node` image: Playwright's system libraries; ports 3000 and 5173 |
 | `coi/profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
 | `coi/profiles/python/` | `coi-python` image: uv; port 8000 |
 | `home/.claude/settings.json` | Claude Code settings seeded into every container (claude.ai connectors off, status line from `coi-base`) |
@@ -128,8 +138,8 @@ or replace it by hand, in your own terminal on the Mac:
 
 ```bash
 claude setup-token        # opens the browser, prints the token; copy it
-pbpaste > ~/coi/configuration/home/.claude-oauth-token
-chmod 600 ~/coi/configuration/home/.claude-oauth-token
+pbpaste > ~/coilab/home/.claude-oauth-token
+chmod 600 ~/coilab/home/.claude-oauth-token
 ```
 
 The file's date (`ls -l home/.claude-oauth-token`, or `./setup.sh`) tells you
@@ -231,11 +241,11 @@ git config --global user.name "Your Name"; git config --global user.email "you@e
 brew install lima gh && gh auth login -w -p ssh            # gh: as yourself; git on the Mac over SSH
 curl -fsSL https://claude.ai/install.sh | bash             # Claude Code, for claude setup-token
 brew install --cask 1password 1password-cli                # skip both for no GitHub access
-mkdir -p ~/coi/projects ~/.config/1Password/ssh
+mkdir -p ~/coilab/projects ~/.config/1Password/ssh
 printf '[[ssh-keys]]\nvault = "coi"\n' > ~/.config/1Password/ssh/agent.toml   # containers get only the coi vault's keys
 ln -sfn "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ~/.ssh/coi-agent.sock   # or: ln -sfn none ...
-echo '[ -f "$HOME/coi/configuration/mac/coi.sh" ] && . "$HOME/coi/configuration/mac/coi.sh"' >> ~/.zshrc   # the coi command on the Mac
-limactl create --name coi --disk 280 ~/coi/configuration/lima.yaml   # pool size + 30 GiB
+echo '[ -f "$HOME/coilab/mac/coilab.sh" ] && . "$HOME/coilab/mac/coilab.sh"' >> ~/.zshrc   # coilab, cl, coi on the Mac
+limactl create --name coi --cpus 8 --memory 12 --disk 280 ~/coilab/lima.yaml   # all CPUs but 2, half the RAM (GiB), pool size + 30 GiB
 limactl start coi
 limactl shell coi
 ```
@@ -248,9 +258,9 @@ In the VM, install coi from a release tag (the version is `COI_VERSION` in
 doesn't:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/coipond/coi/v0.16.0/install.sh -o install.sh
-NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.16.0 bash install.sh
-curl -fsSL https://github.com/coipond/coi/releases/download/v0.16.0/checksums.txt | grep coi-linux-arm64
+curl -fsSL https://raw.githubusercontent.com/coipond/coi/v0.18.0/install.sh -o install.sh
+NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.18.0 bash install.sh
+curl -fsSL https://github.com/coipond/coi/releases/download/v0.18.0/checksums.txt | grep coi-linux-arm64
 sha256sum /usr/local/bin/coi                  # must match
 ```
 
@@ -289,29 +299,55 @@ see "Verifying" in `CLAUDE.md`.
 Then create the [Claude token](#claude-token) and set up
 [GitHub access](#github-access).
 
-## Daily flow
+## Working with the hub
 
 ```bash
-git clone git@github.com:<org>/<app>.git ~/coi/projects/<app>     # on the Mac
-cd ~/coi/projects/<app>
-git update-index --skip-worktree .kamal/secrets* 2>/dev/null       # masked = empty in the container; don't commit that
-                                # (masks hide files, not git history: a secret ever committed is readable there)
-echo ".codex/" >> .git/info/exclude                                 # coi placeholder
-
-coi shell                       # rails (default)
-coi shell --profile node        # another installed stack (./setup.sh --add-stack node adds it)
-coi shell --resume              # continue; also: coi attach, coi list
-close                           # end the session (not `exit`)
-
+cd ~/coilab && claude           # the hub: tell it what to do, in any project
 ```
 
-`coi` on the Mac is a shell function (`mac/coi.sh`, loaded from `~/.zshrc`
-by `setup.sh`; in bash, add `. ~/coi/configuration/mac/coi.sh` to
-`~/.bashrc`). It runs `limactl shell --workdir "$PWD" coi -- coi …`: coi in
-the VM, in the same folder. `coi shell` and `coi run` start only from a
-folder in `~/coi/projects`, the only one the VM sees; anywhere else coi
-would take some other folder as the workspace. Commands like `coi list` work
-from anywhere.
+The hub is Claude on the Mac, in this folder. It doesn't work in projects
+itself: it runs `coilab` to start a project's session, give it work, wait for
+it and read what it did. `.claude/settings.json` lets it run `coilab` without
+asking you and keeps it out of `projects/`; `CLAUDE.md` tells it how to work.
+Two ways to hand out work:
+
+- **Task**: `coilab task <project> "<prompt>"` runs Claude headless
+  (`claude -p`) in the project's container, in the background. Nobody is
+  asked anything; the final answer lands in `state/runs/`. For work with a
+  clear end.
+- **Session**: `coilab start <project>`, then `send` / `wait` / `read`. An
+  interactive Claude in the container's tmux, for planning and anything
+  with questions. You can join it yourself from another terminal window with
+  `cl attach <project>` (detach with Ctrl-b d).
+
+The same commands, by hand (`cl` = `coilab`; `cl help` lists all):
+
+```bash
+cl new shop git@github.com:<org>/shop.git --profile rails   # clone into projects/shop
+cl new budget                   # no code: an empty folder (git init), profile base
+cl ls                           # projects, profile, state
+cl shell shop                   # interactive session in this terminal (start or attach)
+close                           # in the session: end it (not `exit`); Ctrl-b d detaches
+cl task budget "Summarize the expenses in data/ by month into report.md"
+cl runs; cl result <run-id>
+```
+
+Each project has one persistent container (its packages, gems and database
+stay between sessions) and runs a session or a task at a time. For parallel
+work on one codebase, clone it twice under different names. `cl new` also
+does the clone chores: it keeps coi's `.codex/` placeholder out of git and
+marks `.kamal/secrets*` skip-worktree, since masked files are empty in the
+container (masks hide files, not git history: a secret ever committed is
+readable there). A project's profile picks its image when its container is
+first created; see "Gotchas".
+
+`coi` on the Mac is a shell function (`mac/coilab.sh`, loaded from `~/.zshrc`
+by `setup.sh`; in bash, add `. ~/coilab/mac/coilab.sh` to `~/.bashrc`). It
+runs `limactl shell --workdir "$PWD" coi -- coi …`: coi in the VM, in the
+same folder. `coi shell` and `coi run` start only from a folder in
+`~/coilab/projects`, the only one the VM sees; anywhere else coi would take
+some other folder as the workspace. Commands like `coi list` work from
+anywhere. `cl` covers the daily flow; `coi` is there for the rest.
 
 In the container, `git push origin HEAD` pushes the current branch after you
 approve it in 1Password (`.git/config` is read-only there, so no `push -u`).
@@ -327,8 +363,7 @@ takes effect (some apply at the next session, image changes need a rebuild,
 VM changes need `limactl edit`) and how to verify it. Despite the name, it's
 plain instructions you can follow yourself.
 
-Or run `claude` in `~/coi/configuration` on the Mac and ask for the change.
-That session sees only this repo (not `projects/`) and follows the same
+Or ask the hub (`claude` in `~/coilab`) for the change; it follows the same
 notes. Nothing in the repo root is seeded into containers.
 
 To upgrade coi, change `COI_VERSION` in `setup.sh` after reading the
@@ -342,7 +377,7 @@ their old image until `coi shutdown <container>`.
 - coi creates empty placeholders of protected paths in the workspace on the
   host: `.claude/settings.json`, `.claude/settings.local.json`,
   `.codex/config.toml`, `.husky/`, `.vscode/`.
-- Projects must be in `~/coi/projects`, the only folder of yours the VM
+- Projects must be in `~/coilab/projects`, the only folder of yours the VM
   sees (besides this repo's `coi/` and `home/`).
 - Symlinks and `git worktree` don't work for projects: their targets / `.git`
   live outside the mount. Use a real clone.
@@ -352,8 +387,12 @@ their old image until `coi shutdown <container>`.
   it's created. To move a project to another stack profile, `coi shutdown
   <container>` first (it deletes the container).
 - A project can't select its profile: `.coi/config.toml` in a repo is
-  untrusted and the default-profile selector is ignored there. Pass
-  `--profile` explicitly.
+  untrusted and the default-profile selector is ignored there. `cl new
+  --profile` records it in `state/profiles/<project>` and `cl` passes it on;
+  with plain `coi`, pass `--profile` yourself.
+- iOS apps can't be built in the sandbox: Xcode runs only on macOS. A mobile
+  app's backend and JS code can; Android builds are untested here (Google
+  ships the Android SDK tools for x86-64 Linux, the VM is arm64).
 - For a repo you don't trust, use coi's built-in `coi shell --profile
   hardened`: coi's own image (none of the stacks here), an ephemeral
   container, no Docker and fewer kernel syscalls (`reduce_kernel_surface`),

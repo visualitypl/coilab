@@ -4,6 +4,16 @@ Verified against coi v0.13.0 (source + experiments, 2026-09-29 – 2026-10-04)
 and rechecked in the v0.16.0 source (2026-11-09). Code references are paths
 in https://github.com/coipond/coi (formerly mensfeld/code-on-incus) at v0.16.0.
 
+**Upgrade to v0.18.0 (2026-12-07): not yet verified at runtime.** Checked in
+the source only: every key in `coi/config.toml` and the profiles still exists
+(0.18 refuses unknown keys). Changes to recheck on the next VM: images build on
+Ubuntu 26.04 (MongoDB's apt repo has `resolute`), I/O alerts count workspace
+I/O where possible (the raised `[monitoring]` thresholds may no longer be
+needed), restricted mode blocks host services (upstream question 12), writes
+to `~/.bashrc`/`~/.profile` pause the session. `coi tmux send|capture|list`,
+`coi shell --background` and `coi attach` are the hooks a host-side
+orchestrator can use.
+
 ## Layers
 
 macOS → Lima VM `coi` (Ubuntu 24.04 arm64, `vz`, virtiofs) → Incus + coi →
@@ -75,7 +85,7 @@ one unprivileged system container per project (systemd, own services).
 ## Isolation between projects (verified 2026-09-29)
 
 - **Files**: a container sees only its `/workspace` (plus masks and
-  placeholders). Not `~/coi`, not other projects, not this configuration.
+  placeholders). Not `~/coilab`, not other projects, not this configuration.
 - **Network** (`restricted`, the default):
   - the VM gateway `10.166.11.1` is allowed on every port, not only DNS
     (`internal/network/nft_filter.go`); traffic to the VM itself goes through
@@ -127,8 +137,15 @@ one unprivileged system container per project (systemd, own services).
   A missing version needs `mise install`; Ruby comes as a prebuilt binary in
   ~10 s.
 - **pnpm 12 from `coi-default`** (`npm:pnpm`) fails with `SyntaxError`, because
-  its native binary is never installed. `coi-node` switches to mise's
-  standalone `pnpm`.
+  its native binary is never installed. `coi-base` switches to mise's
+  standalone `pnpm`, so every stack has it.
+- **Published ports** (`internal/container/manager.go`, `AddHostPortDevice`):
+  an Incus proxy device listens on the VM's `127.0.0.1:<host port>` and
+  connects to `127.0.0.1:<container port>` in the container, so servers bound
+  to container-localhost are reachable. Pool ports have host port = container
+  port; a `[[ports.map]]` host port is auto-allocated per workspace unless
+  `host` pins it. A server whose URL is embedded in pages (Vite with
+  vite_rails' `skipProxy`, AnyCable, Storybook) therefore needs a pool port.
 - **`secret_paths`** are `filepath.Glob` patterns relative to the workspace
   root, with no recursion (`internal/session/secret_masks.go`), so nested
   paths are listed explicitly. The one exception is a trailing `/**`, which

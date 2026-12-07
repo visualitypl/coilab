@@ -1,4 +1,5 @@
-# Rails: Ruby (mise), PostgreSQL, Redis and libvips baked into coi-rails.
+# Rails: Ruby (mise), PostgreSQL, MongoDB, Redis, memcached, libvips,
+# overmind and Playwright's system libraries baked into coi-rails.
 inherits = "base"
 context = "CONTEXT.md"
 
@@ -13,7 +14,11 @@ script = "build.sh"
 BINDING = "0.0.0.0"          # bin/rails server / bin/dev listen beyond container loopback
 
 [ports]
-pool = 2                     # spare ports for anything else (vite, mailcatcher, ...)
+# Identity-mapped (the same number on the Mac), so they suit servers the
+# browser reaches directly: Vite with vite_rails' skipProxy, AnyCable,
+# Storybook, mailcatcher. A [[ports.map]] host port is auto-allocated and
+# usually differs from the container port, which those servers can't handle.
+pool = 4
 
 [[ports.map]]
 name = "web"                 # rails server on :3000, published as COI_PORT_WEB on the Mac

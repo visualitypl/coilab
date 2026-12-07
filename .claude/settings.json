@@ -1,0 +1,6 @@
+{
+  "permissions": {
+    "allow": ["Bash(coilab *)", "Bash(bin/coilab *)", "Edit(./hub/**)"],
+    "deny": ["Read(./projects/**)", "Edit(./projects/**)"]
+  }
+}

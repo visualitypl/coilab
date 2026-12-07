@@ -1,4 +1,5 @@
-# Node / Next.js / React: coi-default ships Node LTS; coi-node fixes pnpm.
+# Node / Next.js / React: coi-default ships Node LTS; coi-node adds
+# Playwright's system libraries.
 # Project versions follow .node-version/.nvmrc (after `mise install`).
 inherits = "base"
 context = "CONTEXT.md"

@@ -1,7 +1,7 @@
 # Shared by every stack profile (`inherits = "base"`), and usable on its own
 # for anything without a dedicated profile. coi-default already ships mise,
-# Node LTS, Python 3, pnpm, build-essential, Docker and gh; coi-base adds jq
-# and the Claude status line (build.sh). Stack images build on coi-base.
+# Node LTS, Python 3, pnpm, build-essential, Docker and gh; coi-base adds jq,
+# a working pnpm and the Claude status line (build.sh). Stack images build on coi-base.
 # Inheritance: [environment] merges, [ports] and `context` are replaced
 # (internal/config/merge.go, mergeProfiles).
 context = "CONTEXT.md"

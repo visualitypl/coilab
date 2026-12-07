@@ -10,3 +10,4 @@
 - Start them in their own tmux window so they keep a TTY and survive after your command returns:
   `tmux new-window -d -n server -c /workspace 'pnpm dev; exec bash'`
   Then print `http://localhost:$COI_PORT_WEB/` (or `$COI_PORT_VITE`) for the developer.
+- Browser tests: Playwright's system libraries are installed; install the browser for the project's Playwright version with `pnpm exec playwright install chromium`.

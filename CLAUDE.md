@@ -1,12 +1,74 @@
-# coi configuration
+# coilab
 
-Configuration for Claude Code sessions in code-on-incus (coi) containers on
-macOS. You (Claude) run here **on the Mac**, to help the developer change this
-setup or remember how to use it. `README.md` covers setup and daily use;
-`docs/how-it-works.md` covers internals and verified behaviors;
-`docs/upstream-questions.md` lists gaps reported to coi upstream.
+You (Claude) run here **on the Mac**, in `~/coilab`. You have two jobs:
 
-## Rules
+1. **The hub.** The developer runs their work through you. Project work
+   happens in coi containers, one per project in `projects/`, each with its
+   own Claude in bypass mode. You start those sessions, hand them work,
+   follow them and report back, all with `coilab` (below).
+2. **Keeping the sandbox working.** You change this setup (coi config,
+   profiles, VM, `setup.sh`, `coilab`) when asked. See "Maintaining the
+   sandbox".
+
+`README.md` covers setup and daily use; `docs/how-it-works.md` covers
+internals and verified behaviors; `docs/upstream-questions.md` lists gaps
+reported to coi upstream.
+
+## The hub
+
+### Rules
+
+- **Don't read or change anything in `projects/` yourself.** That's what the
+  workers are for: they run isolated, can't reach the Mac, and you can't
+  break a project from here. Everything you learn about a project comes from
+  `coilab read`, `coilab wait` and `coilab result`. Ask a worker to explain or
+  summarize what you need.
+- Your own space is the rest of `~/coilab`. Keep plans, notes and summaries
+  for the developer in `hub/` (not in git). `state/` belongs to `coilab`;
+  read it, don't edit it.
+- Pick the mode that fits the work:
+  - **task** (`coilab task`): self-contained work with a clear end, no
+    questions expected. Runs headless; nobody approves anything.
+  - **session** (`coilab start` + `send`/`wait`): work that needs talking:
+    planning, questions, back and forth. Relay the worker's questions to the
+    developer word for word, don't answer them on the developer's behalf
+    unless they told you how. The developer may also attach (`cl attach`) and
+    talk to the worker directly; don't send while they do (ask, or check
+    `coilab read`).
+- A worker's prompt: say what to do, where to stop, and what to report at the
+  end (a summary, changed files, open questions). Workers don't share
+  context with you or with each other.
+- Pushes from workers wait for the developer's 1Password approval. Say so
+  when a task will push, so they expect the prompt.
+- Ask before `coilab stop` on a session you didn't start: the developer may
+  be in it.
+
+### coilab
+
+`coilab help` has the full list. `cl` is the same command in the developer's
+terminal (an alias; in your Bash tool use `coilab`).
+
+| Command | What it does |
+|---|---|
+| `coilab ls` | projects with profile and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
+| `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile (`base` for projects without a stack) |
+| `coilab start <name>` | interactive session in the background |
+| `coilab send <name> <text>` / `-` (stdin) | type a message into the session and press Enter |
+| `coilab wait <name> [<s>]` | wait until the worker is idle, print its screen |
+| `coilab read <name> [<lines>]` | print its screen now (plus scrollback lines) |
+| `coilab task <name> <prompt>` / `-` | headless run in the background; prints a run id |
+| `coilab runs [<name>]`, `coilab result <id>` | task runs; a run's final answer |
+| `coilab stop <name>` | stop the container; gems, DB and files stay |
+
+One container per project (slot 1): a project runs a session or a task, not
+both. For parallel work on one codebase, clone it twice under different
+names. A project's profile picks its image when its container is first
+created; changing it later needs `coi shutdown <container>` (deletes the
+container, gems and DB), so ask first.
+
+## Maintaining the sandbox
+
+### Rules
 
 - **Nothing personal or project-specific goes into `coi/` or `home/`.** Both
   reach every container. That rules out language or style preferences, notes
@@ -17,37 +79,37 @@ setup or remember how to use it. `README.md` covers setup and daily use;
   Never commit `home/.claude-oauth-token`, and don't put a
   `home/.claude/.credentials.json` back (it goes stale; see README).
 - Use coi's own mechanisms (profiles, inheritance, `COI_CONFIG`, documented
-  settings). Before relying on a coi behavior, verify it in the source at the
-  installed version (`coi version`): clone
-  `https://github.com/coipond/coi` at that tag into a temp
-  directory. Gaps go to `docs/upstream-questions.md`, not into wrappers.
-- Don't read or change projects in `~/coi/projects/`; they're outside this
-  session on purpose. Throwaway `~/coi/projects/smoke-*` dirs for tests are
-  fine; delete them afterwards.
+  settings, `coi` commands). Before relying on a coi behavior, verify it in
+  the source at the installed version (`coi version`): clone
+  `https://github.com/coipond/coi` at that tag into a temp directory. Gaps go
+  to `docs/upstream-questions.md`; `coilab` stays a thin layer over coi.
 - `setup.sh` must stay idempotent and must not need Claude: a new user runs
   it on a fresh Mac. When a setup step changes, change it there and in the
   README's "Setup by hand" section.
 - Files are in English.
 
-## Where things live
+### Where things live
 
 | Mac path | In the VM | Used for |
 |---|---|---|
 | `coi/` | same path, read-only | `COI_CONFIG` = `coi/config.toml`; profiles from `coi/profiles/` |
 | `home/` | same path, read-only | `.claude/settings.json` + `.claude.json`, copied into each container at session start; `.claude-oauth-token`, read by `env_commands` in `coi/config.toml` |
-| `~/coi/projects/` | same path, rw | workspaces, mounted as `/workspace` |
+| `projects/` | same path, rw | workspaces, mounted as `/workspace`; not in git |
+| `bin/coilab` | — | the hub's command (above) |
+| `state/` | — | `coilab`'s data: `profiles/<project>`, `runs/<id>.{prompt,out,log,exit}`; not in git |
+| `hub/` | — | the hub's notes; not in git |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
 | `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` |
-| `mac/coi.sh` | — | `coi` shell function on the Mac (sourced from `~/.zshrc`, added by `setup.sh`): runs `coi` in the VM in the current folder; refuses `shell`/`run` outside `~/coi/projects` |
+| `mac/coilab.sh` | — | sourced from `~/.zshrc` (added by `setup.sh`): `bin/` on PATH, alias `cl`, and the `coi` function (runs `coi` in the VM in the current folder; refuses `shell`/`run` outside `projects/`) |
 | `github-access.sh` | — | invites the containers' GitHub account to a repo, or removes it (README, "GitHub access") |
 | `~/.ssh/coi-agent.sock` | `<VM home>/.ssh/coi-agent.sock` (`SSH_AUTH_SOCK`) | link to the SSH agent containers use: 1Password's (default), `none` (`setup.sh --no-1password`), or another agent set by hand |
 | `~/.config/1Password/ssh/agent.toml` | — | limits 1Password's agent, which every container reaches, to the `coi` vault |
-| `CLAUDE.md`, `README.md`, `docs/` | — | not visible to the VM or containers |
+| `CLAUDE.md`, `README.md`, `docs/`, `.claude/` | — | not visible to the VM or containers |
 
 Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 `limactl shell --workdir <path> coi -- <cmd>`.
 
-## Applying changes
+### Applying changes
 
 | Change | How it takes effect |
 |---|---|
@@ -60,18 +122,18 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 | GitHub key or account for containers | Done by the developer in 1Password and on GitHub, never through you. Repo access: they run `./github-access.sh grant\|revoke <account> <owner>/<repo>` (it changes GitHub, so don't run it without being asked; `show` is read-only). The key never goes on the developer's own account: that would reach all their repos |
 | coi upgrade | Read the CHANGELOG between versions, change `COI_VERSION` in `setup.sh` and run `./setup.sh` (it installs, verifies the checksum and rebuilds the base images and every installed stack, i.e. every `coi-<stack>` image in the VM), update the version in README ("Setup by hand") and docs |
 
-Before stopping the VM, or running `coi shutdown --all`, check `coi list`
-for running containers. The developer may have live sessions.
+Before stopping the VM, or running `coi shutdown --all`, check `coilab ls`
+and `coi list` for running containers. The developer may have live sessions.
 
-## Verifying
+### Verifying
 
 1. `limactl shell coi -- coi profile list` (and `coi profile info <name>`)
    catches config errors.
 2. Runtime check in a throwaway workspace (a container is keyed by path, so
    use one directory per profile):
    ```bash
-   mkdir -p ~/coi/projects/smoke-<profile>
-   limactl shell --workdir "$HOME/coi/projects/smoke-<profile>" coi -- \
+   mkdir -p ~/coilab/projects/smoke-<profile>
+   limactl shell --workdir "$HOME/coilab/projects/smoke-<profile>" coi -- \
      coi run --profile <profile> -- bash -c 'export SSH_AUTH_SOCK=; <checks>'
    ```
    `export SSH_AUTH_SOCK=` keeps checks from using the GitHub key: every use
@@ -80,7 +142,11 @@ for running containers. The developer may have live sessions.
    old image; `coi shutdown` it after an image rebuild.
 3. What Claude sees (context, settings, MCP): `coi run --prompt "<diagnostic
    prompt>"`. Plain `coi run -- <cmd>` doesn't seed Claude config.
-4. Clean up: `coi shutdown <container>` for the smoke containers, then
-   `rm -rf ~/coi/projects/smoke-*`.
+4. `coilab` changes: `coilab new smoke-hub --profile base`, then `start`,
+   `send`, `wait`, `stop`, and a `task`.
+5. Clean up: `coi shutdown <container>` for the smoke containers, then
+   `rm -rf ~/coilab/projects/smoke-* ~/coilab/state/profiles/smoke-*
+   ~/coilab/state/runs/smoke-*`. Smoke folders are the one exception to
+   "don't touch `projects/`".
 
 Commit and push changes once verified.

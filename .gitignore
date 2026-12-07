@@ -1,3 +1,8 @@
 home/.claude/.credentials.json
 .DS_Store
 home/.claude-oauth-token
+# The lab's own data, per machine: project clones (each has its own git),
+# coilab's state (profiles, task logs) and the hub's notes.
+/projects/
+/state/
+/hub/

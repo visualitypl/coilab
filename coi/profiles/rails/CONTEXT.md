@@ -6,7 +6,10 @@
 ## Rails (profile `rails`)
 
 - Ruby comes from mise and follows `.ruby-version`. If the version is missing: `mise install`, then `bundle install`.
-- Local services: PostgreSQL (unix socket, role `code` is superuser, no password) and Redis on localhost:6379. Start them with `sudo systemctl start postgresql redis-server` if needed.
+- Node follows `.node-version` / `.nvmrc` the same way (`mise install`). pnpm is installed; use the package manager the lockfile indicates.
+- Local services: PostgreSQL (unix socket, role `code` is superuser, no password), MongoDB on localhost:27017 (no auth), Redis on localhost:6379, memcached on localhost:11211. Start them with `sudo systemctl start postgresql mongod redis-server memcached` if needed. If the project's dev scripts start one of these themselves (or in Docker), stop the system one first so the port is free. overmind and foreman are installed.
 - Web server: use container port 3000 (published as `$COI_PORT_WEB`), not the pool ports. Start it in its own tmux window so it has a TTY and keeps running after your command returns:
   `tmux new-window -d -n server -c /workspace 'bin/dev; exec bash'`
   Never `nohup bin/dev &`: without a TTY `tailwindcss:watch` exits and foreman then stops the web process too. Then print `http://localhost:$COI_PORT_WEB/...` for the developer.
+- Servers the browser connects to directly (Vite with `skipProxy`, AnyCable, Storybook) go on ports from `$COI_PORTS`: the developer opens the same number on the Mac. For vite_rails set `VITE_RUBY_PORT` to one of them. Without `skipProxy`, Rails proxies Vite and no extra port is needed.
+- Browser tests: Playwright's system libraries are installed; install the browser for the project's Playwright version with `pnpm exec playwright install chromium`.
