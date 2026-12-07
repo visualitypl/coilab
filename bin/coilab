@@ -236,13 +236,18 @@ cmd_shell() {
 # as the hub's send/read: closing the window (or Ctrl-b d) only detaches.
 open_window() {
   local name="$1" cmd app="${TERM_PROGRAM:-}"
+  # Typed into the window's own shell: a command handed to the terminal
+  # runs without the login PATH (no limactl) and its window closes at once.
   cmd="'$LAB/bin/coilab' attach '$name'"
   if [ "${COILAB_WINDOW:-1}" = 0 ]; then return 1; fi
   case "$app" in
     iTerm.app)
       osascript >/dev/null 2>&1 </dev/null \
         -e 'on run argv' \
-        -e 'tell application "iTerm2" to create window with default profile command (item 1 of argv)' \
+        -e 'tell application "iTerm2"' \
+        -e 'set w to (create window with default profile)' \
+        -e 'tell current session of w to write text (item 1 of argv)' \
+        -e 'end tell' \
         -e 'end run' "$cmd" ;;
     Apple_Terminal)
       osascript >/dev/null 2>&1 </dev/null \
