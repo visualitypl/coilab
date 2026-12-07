@@ -48,11 +48,14 @@ cd ~/coilab
 ```
 
 **Stacks** are the images projects run in, one per language: `rails`,
-`node`, `rust`, `python` (`coi/profiles/`). The first run asks which to
-install; the default is `rails` only. To add one later, run `./setup.sh
---add-stack node` (repeat the option for more). Every run keeps the stacks already
-installed, and rebuilds all of them after a coi upgrade: a stack counts as
-installed when its image (`coi-<stack>`) is in the VM. To remove one:
+`node`, `rust`, `python` (`coi/profiles/`). Setup installs none of them,
+only the base images: a project without code (notes, planning, calculations)
+runs in `base`. `cl new` picks a project's stack from its files, and `cl`
+builds that stack's image the first time a project needs it (5–10 minutes,
+once). To build one ahead of time, run `./setup.sh --add-stack node` (repeat
+the option for more). Every run keeps the stacks already installed, and
+rebuilds all of them after a coi upgrade: a stack counts as installed when
+its image (`coi-<stack>`) is in the VM. To remove one:
 `limactl shell coi -- incus image delete coi-<stack>`.
 
 Run it in a terminal: it asks for input along the way. Cloned somewhere else
@@ -60,7 +63,7 @@ Run it in a terminal: it asks for input along the way. Cloned somewhere else
 and where it must be, then, once you press Enter, moves itself to
 `~/coilab` and continues from there. Afterwards, `cd ~/coilab`: the old
 folder is gone.
-`setup.sh` takes 20–30 minutes on the first run, mostly for image builds,
+`setup.sh` takes 15–20 minutes on the first run, mostly for image builds,
 which need no input. At the end it asks for the Claude token (see
 [Claude token](#claude-token)), signs in the GitHub CLI and walks you through
 the GitHub key in 1Password, one step at a time (see
@@ -86,7 +89,7 @@ limactl shell coi -- sudo resolvectl dns eth0 1.1.1.1 8.8.8.8
 
 Before the first run, look at what you may want to change:
 
-- `coi/config.toml`: the default profile (`rails`), Claude's model (`opus`)
+- `coi/config.toml`: the default profile (`base`), Claude's model (`opus`)
   and effort (`medium`, fixed for the session), the protected branches and
   the secret masks.
 - `home/.claude/settings.json`: Claude Code settings coi has no option for,
@@ -288,7 +291,7 @@ git config --global user.name "…" && git config --global user.email "…"   # 
 coi health --fix             # sudo rules for network isolation
 coi build
 coi build --profile base     # first: the stack images build on coi-base
-coi build --profile rails    # and node / rust / python as needed
+coi build --profile rails    # optional: a stack (rails / node / rust / python); cl builds it on first use
 coi health
 ```
 
@@ -317,14 +320,21 @@ Two ways to hand out work:
   clear end.
 - **Session**: `coilab start <project>`, then `send` / `wait` / `read`. An
   interactive Claude in the container's tmux, for planning and anything
-  with questions. You can join it yourself from another terminal window with
-  `cl attach <project>` (detach with Ctrl-b d).
+  with questions. `start` opens a terminal window attached to it (iTerm2 or
+  Terminal, whichever the hub runs in; `--no-window` or `COILAB_WINDOW=0`
+  turns that off): you see what the hub and the worker say, can type an
+  answer yourself, and see what git is doing when 1Password asks for the
+  GitHub key. The first time, macOS asks whether your terminal may control
+  itself. Closing the window or Ctrl-b d only detaches; `cl attach
+  <project>` attaches again from any terminal. You and the hub share one
+  input line: tell the hub when you take over.
 
 The same commands, by hand (`cl` = `coilab`; `cl help` lists all):
 
 ```bash
-cl new shop git@github.com:<org>/shop.git --profile rails   # clone into projects/shop
+cl new shop git@github.com:<org>/shop.git   # clone into projects/shop; has a Gemfile: profile rails
 cl new budget                   # no code: an empty folder (git init), profile base
+cl new notes                    # a folder you put in projects/ yourself: adopted as it is
 cl ls                           # projects, profile, state
 cl shell shop                   # interactive session in this terminal (start or attach)
 close                           # in the session: end it (not `exit`); Ctrl-b d detaches
@@ -334,7 +344,15 @@ cl runs; cl result <run-id>
 
 Each project has one persistent container (its packages, gems and database
 stay between sessions) and runs a session or a task at a time. For parallel
-work on one codebase, clone it twice under different names. `cl new` also
+work on one codebase, clone it twice under different names.
+
+`cl new` takes the profile from the files in the project's top folder:
+`Gemfile` means `rails`, `Cargo.toml` `rust`, `pyproject.toml` or
+`requirements.txt` `python`, `package.json` `node`, and anything else
+`base`; `--profile <p>` overrides it. A folder dropped into `projects/`
+without `cl new` gets the same treatment at its first start. When the
+profile's image isn't in the VM yet, `cl shell`, `cl start` and `cl task`
+build it first. `cl new` also
 does the clone chores: it keeps coi's `.codex/` placeholder out of git and
 marks `.kamal/secrets*` skip-worktree, since masked files are empty in the
 container (masks hide files, not git history: a secret ever committed is

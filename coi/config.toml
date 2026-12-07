@@ -3,7 +3,7 @@
 # network, bypass permission mode, protected paths).
 
 [defaults]
-profile = "rails"            # bare `coi shell`; other stacks: --profile node|rust|python|base
+profile = "base"             # bare `coi shell`; stacks: --profile rails|node|rust|python
 
 # Claude auth: a long-lived token from `claude setup-token` (on the Mac), read
 # in the VM at every session start and injected as CLAUDE_CODE_OAUTH_TOKEN. A

@@ -26,13 +26,19 @@ Projects:
   cl ls                               projects, their profile and state
   cl new <name> [<git-url>] [--profile <p>]
                                       clone (or create, or adopt an existing folder)
-                                      ~/coilab/projects/<name>; profile: base (default),
-                                      rails, node, python, rust, hardened...
+                                      ~/coilab/projects/<name>. The profile comes from
+                                      the project's files (Gemfile: rails, Cargo.toml:
+                                      rust, pyproject.toml: python, package.json: node;
+                                      none of them: base) unless --profile names it.
+                                      A stack's image is built on first use (5-10 min).
 
 Interactive sessions (Claude in the container's tmux, bypass mode):
   cl shell <name>                     open it in this terminal (start or attach);
                                       detach with Ctrl-b d, end it with `close`
-  cl start <name>                     start it in the background
+  cl start <name> [--no-window]       start it in the background, and open a terminal
+                                      window attached to it (iTerm2 or Terminal) to
+                                      watch or answer in; COILAB_WINDOW=0 does the same
+                                      as --no-window
   cl attach <name>                    attach this terminal to a running session
   cl send <name> <text...>            type a message into the session and press Enter
                                       (text "-" reads it from stdin)
@@ -52,7 +58,9 @@ EOF
 
 # --- helpers -------------------------------------------------------------
 
-vm() { limactl shell --workdir / "$VM" -- "$@"; }
+# </dev/null: ssh would otherwise swallow a prompt or message piped to
+# `cl task <name> -` / `cl send <name> -` before it is read.
+vm() { limactl shell --workdir / "$VM" -- "$@" </dev/null; }
 check_name() {
   [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
     die "'${1:-}' isn't a project name (letters, digits, . _ -)."
@@ -65,9 +73,49 @@ need_project() {
 # (internal/session/naming.go); the VM sees projects at their Mac path.
 container() { printf 'coi-%s-1' "$(printf '%s' "$(workspace "$1")" | shasum -a 256 | cut -c1-8)"; }
 tmux_target() { printf '=coi-%s:' "$(container "$1")"; }
+# The profile a project's files call for: a stack when its marker file is in
+# the top folder, base for everything else (notes, plans, calculations).
+# Gemfile goes first: a Rails app has a package.json too.
+detect_profile() {
+  local ws="$1" p="$DEFAULT_PROFILE"
+  if [ -f "$ws/Gemfile" ]; then p=rails
+  elif [ -f "$ws/Cargo.toml" ]; then p=rust
+  elif [ -f "$ws/pyproject.toml" ] || [ -f "$ws/requirements.txt" ]; then p=python
+  elif [ -f "$ws/package.json" ]; then p=node
+  fi
+  [ -f "$LAB/coi/profiles/$p/config.toml" ] || p="$DEFAULT_PROFILE"
+  echo "$p"
+}
+# Recorded by cl new, or at the first start of a folder dropped into
+# projects/; until then, what its files call for.
 profile_of() {
   local f="$STATE/profiles/$1"
-  if [ -s "$f" ]; then cat "$f"; else echo "$DEFAULT_PROFILE"; fi
+  if [ -s "$f" ]; then cat "$f"; else detect_profile "$(workspace "$1")"; fi
+}
+# A container keeps the image it was created from, so the profile is fixed
+# from the first start on.
+remember_profile() {
+  local f="$STATE/profiles/$1" p
+  [ -s "$f" ] && return 0
+  p="$(profile_of "$1")"
+  mkdir -p "$STATE/profiles"
+  printf '%s\n' "$p" > "$f"
+}
+need_vm() {
+  [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null </dev/null)" = Running ] ||
+    die "the VM '$VM' isn't running." "Start it: limactl start $VM   (no VM yet: ./setup.sh in $LAB)"
+}
+# Setup builds the base images only; a stack's image (coi-<profile>) is built
+# the first time a project needs it. default and hardened use coi's own image.
+image_missing() {
+  case "$1" in default|hardened) return 1 ;; esac
+  ! vm incus image info "coi-$1" >/dev/null 2>&1
+}
+ensure_image() {
+  local p; p="$(profile_of "$1")"
+  image_missing "$p" || return 0
+  echo "Building the '$p' image (coi-$p) for its first use; this takes 5-10 minutes." >&2
+  vm coi build --profile "$p" >&2
 }
 # Runs tmux as the code user in the project's container, arguments passed
 # as they are (no shell in between).
@@ -143,9 +191,8 @@ cmd_new() {
     shift
   done
   ws="$(workspace "$name")"
-  profile="${profile:-$DEFAULT_PROFILE}"
   case "$profile" in
-    default|hardened) ;;
+    ""|default|hardened) ;;
     *) [ -f "$LAB/coi/profiles/$profile/config.toml" ] ||
          die "no profile '$profile' (coi/profiles/: $(ls "$LAB/coi/profiles" | tr '\n' ' '))." ;;
   esac
@@ -168,6 +215,7 @@ cmd_new() {
       git -C "$ws" update-index --skip-worktree -- "$f"
     done
   fi
+  [ -n "$profile" ] || profile="$(detect_profile "$ws")"
   printf '%s\n' "$profile" > "$STATE/profiles/$name"
   echo "Project '$name', profile '$profile'. Next: cl shell $name, cl start $name or cl task $name \"...\""
 }
@@ -179,22 +227,56 @@ cmd_shell() {
     busy) die "'$1' is busy (a task, or a session still starting); see cl runs $1." ;;
     frozen) die "'$1' is frozen by coi's security monitor: limactl shell $VM -- coi list" ;;
   esac
+  remember_profile "$1"; ensure_image "$1"
   coi_in "$1" shell
 }
 
+# Opens a terminal window on the Mac attached to the project's session, so
+# the developer can watch the worker and type into it. The same tmux session
+# as the hub's send/read: closing the window (or Ctrl-b d) only detaches.
+open_window() {
+  local name="$1" cmd app="${TERM_PROGRAM:-}"
+  cmd="'$LAB/bin/coilab' attach '$name'"
+  if [ "${COILAB_WINDOW:-1}" = 0 ]; then return 1; fi
+  case "$app" in
+    iTerm.app)
+      osascript >/dev/null 2>&1 </dev/null \
+        -e 'on run argv' \
+        -e 'tell application "iTerm2" to create window with default profile command (item 1 of argv)' \
+        -e 'end run' "$cmd" ;;
+    Apple_Terminal)
+      osascript >/dev/null 2>&1 </dev/null \
+        -e 'on run argv' \
+        -e 'tell application "Terminal" to do script (item 1 of argv)' \
+        -e 'end run' "$cmd" ;;
+    *) return 1 ;;
+  esac
+}
+
 cmd_start() {
+  local window=true
+  if [ "${2:-}" = --no-window ]; then window=false; fi
   need_project "$1"
   case "$(state "$1")" in
     session) echo "'$1' already has a session: cl read $1, cl attach $1"; return ;;
     busy) die "'$1' is busy (a task, or a session still starting); see cl runs $1." ;;
     frozen) die "'$1' is frozen by coi's security monitor: limactl shell $VM -- coi list" ;;
   esac
+  remember_profile "$1"; ensure_image "$1"
   coi_in "$1" shell --background
-  echo "Started. cl wait $1 shows when Claude is ready; cl attach $1 to watch."
+  if $window && open_window "$1"; then
+    echo "Started, with a window attached to it. cl wait $1 shows when Claude is ready."
+  else
+    echo "Started. cl wait $1 shows when Claude is ready; cl attach $1 to watch."
+  fi
 }
 
 cmd_attach() {
-  need_project "$1"; need_session "$1"
+  need_project "$1"
+  # A session that is still starting has no tmux yet: give it a minute.
+  local i=0
+  while [ "$(state "$1")" = busy ] && [ "$i" -lt 12 ]; do sleep 5; i=$((i + 1)); done
+  need_session "$1"
   exec limactl shell --workdir / "$VM" -- coi attach "$(container "$1")"
 }
 
@@ -262,13 +344,24 @@ cmd_task() {
   local id dir; id="$name-$(date +%Y%m%d-%H%M%S)"; dir="$STATE/runs"
   mkdir -p "$dir"
   printf '%s\n' "$prompt" > "$dir/$id.prompt"
-  # Output: Claude's answer in .out, coi's progress in .log, exit code in
-  # .exit once it ends. nohup: it outlives the terminal or Claude call.
+  remember_profile "$name"
+  local profile build=no; profile="$(profile_of "$name")"
+  if image_missing "$profile"; then
+    build=yes
+    echo "The '$profile' image (coi-$profile) is built first: the run starts in 5-10 minutes." >&2
+  fi
+  # Output: Claude's answer in .out, coi's progress (and the image build, if
+  # one is needed) in .log, exit code in .exit once it ends. nohup: it
+  # outlives the terminal or Claude call.
   nohup bash -c '
+    : >"$4.log"
+    if [ "$5" = yes ]; then
+      limactl shell --workdir / "$2" -- coi build --profile "$3" >>"$4.log" 2>&1 </dev/null
+    fi &&
     limactl shell --workdir "$1" "$2" -- coi run --profile "$3" --slot 1 --prompt "$(cat "$4.prompt")" \
-      >"$4.out" 2>"$4.log" </dev/null
+      >"$4.out" 2>>"$4.log" </dev/null
     echo $? > "$4.exit"
-  ' coilab-task "$(workspace "$name")" "$VM" "$(profile_of "$name")" "$dir/$id" >/dev/null 2>&1 &
+  ' coilab-task "$(workspace "$name")" "$VM" "$profile" "$dir/$id" "$build" >/dev/null 2>&1 &
   echo "$id"
 }
 
@@ -305,12 +398,16 @@ case "$cmd" in
   help|-h|--help) usage ;;
   ls|list) cmd_ls ;;
   new) cmd_new "$@" ;;
-  shell|start|attach|stop)
-    [ $# -eq 1 ] || die "usage: cl $cmd <name>"; "cmd_$cmd" "$1" ;;
+  start)
+    { [ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = --no-window ]; }; } ||
+      die "usage: cl start <name> [--no-window]"
+    need_vm; cmd_start "$@" ;;
+  shell|attach|stop)
+    [ $# -eq 1 ] || die "usage: cl $cmd <name>"; need_vm; "cmd_$cmd" "$1" ;;
   send|task)
-    [ $# -ge 2 ] || die "usage: cl $cmd <name> <text...>"; "cmd_$cmd" "$@" ;;
+    [ $# -ge 2 ] || die "usage: cl $cmd <name> <text...>"; need_vm; "cmd_$cmd" "$@" ;;
   read|wait)
-    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl $cmd <name> [<n>]"; "cmd_$cmd" "$@" ;;
+    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl $cmd <name> [<n>]"; need_vm; "cmd_$cmd" "$@" ;;
   runs) cmd_runs "${1:-}" ;;
   result) cmd_result "${1:-}" ;;
   *) usage >&2; exit 2 ;;

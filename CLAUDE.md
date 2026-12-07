@@ -32,9 +32,12 @@ reported to coi upstream.
   - **session** (`coilab start` + `send`/`wait`): work that needs talking:
     planning, questions, back and forth. Relay the worker's questions to the
     developer word for word, don't answer them on the developer's behalf
-    unless they told you how. The developer may also attach (`cl attach`) and
-    talk to the worker directly; don't send while they do (ask, or check
-    `coilab read`).
+    unless they told you how. `start` opens a window attached to the session
+    for the developer (they can also `cl attach`), and they may talk to the
+    worker there directly; you share one input line, so don't send while
+    they do (ask, or check `coilab read`). Use a session, not a task, for
+    work that pushes: the window shows what git is asking 1Password for.
+    Starting several sessions at once: pass `--no-window` unless asked.
 - A worker's prompt: say what to do, where to stop, and what to report at the
   end (a summary, changed files, open questions). Workers don't share
   context with you or with each other.
@@ -51,14 +54,25 @@ terminal (an alias; in your Bash tool use `coilab`).
 | Command | What it does |
 |---|---|
 | `coilab ls` | projects with profile and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
-| `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile (`base` for projects without a stack) |
-| `coilab start <name>` | interactive session in the background |
+| `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
+| `coilab start <name> [--no-window]` | interactive session in the background; opens a terminal window on the Mac attached to it (iTerm2 or Terminal), where the developer watches and can type |
 | `coilab send <name> <text>` / `-` (stdin) | type a message into the session and press Enter |
 | `coilab wait <name> [<s>]` | wait until the worker is idle, print its screen |
 | `coilab read <name> [<lines>]` | print its screen now (plus scrollback lines) |
 | `coilab task <name> <prompt>` / `-` | headless run in the background; prints a run id |
 | `coilab runs [<name>]`, `coilab result <id>` | task runs; a run's final answer |
 | `coilab stop <name>` | stop the container; gems, DB and files stay |
+
+The developer gives you a folder or a repo, not a stack: there is no default
+stack, and many projects have no code at all (notes, planning,
+calculations) and run in `base`. `coilab new` without `--profile` picks the
+profile; pass `--profile` only when the developer names one or the
+detection is wrong (a worker can tell you what the project needs). Setup
+builds no stack images: `start` and `task` build a profile's image when it
+is missing, which takes 5-10 minutes once per stack (`start` blocks for it,
+so run it in the background; a `task` builds it inside its run). A project
+that needs a stack none of the profiles cover: add a profile ("New
+profile" below).
 
 One container per project (slot 1): a project runs a session or a task, not
 both. For parallel work on one codebase, clone it twice under different
@@ -116,7 +130,7 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 | `coi/config.toml`, a profile's `config.toml` or `CONTEXT.md` | Read on the next `coi shell`/`coi run`; no copying. Check with `limactl shell coi -- coi profile info <name>` |
 | `home/.claude/settings.json`, `home/.claude.json` | Copied at the next session start |
 | A profile's `build.sh` or `[container.build]` | `limactl shell coi -- coi build --force --profile <name>` (without `--force` an existing image is kept). A change to `base` needs every stack image rebuilt after it. Existing containers keep their old image: `coi list`, then `coi shutdown <container>` (deletes it, including gems and DB) |
-| New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README and to `ALL_STACKS` in `setup.sh`; `./setup.sh --add-stack <name>` then builds it |
+| New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README, to `ALL_STACKS` in `setup.sh` and, with its marker file, to `detect_profile` in `bin/coilab`; `coilab` builds its image on first use (`limactl shell coi -- coi build --profile <name>` builds it now) |
 | `lima.yaml` (mounts, env, CPU/RAM) | Edit the file, then apply the same change to the live VM: `limactl stop coi && limactl edit coi --set '<yq expr>' && limactl start coi`. Stopping the VM stops all containers; ask first. `limactl edit` can't `load()` files; change a provision script with `.provision[0].script \|= sub("old", "new")` |
 | Claude token expired/revoked | The developer runs `claude setup-token` in their own terminal and saves it to `home/.claude-oauth-token` (README, or `./setup.sh` prompts for it when the file is missing). Not through you: the token would land in the transcript |
 | GitHub key or account for containers | Done by the developer in 1Password and on GitHub, never through you. Repo access: they run `./github-access.sh grant\|revoke <account> <owner>/<repo>` (it changes GitHub, so don't run it without being asked; `show` is read-only). The key never goes on the developer's own account: that would reach all their repos |

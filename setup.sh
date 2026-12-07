@@ -3,9 +3,11 @@
 # every step checks whether it's already done, so it also repairs a partial
 # setup and upgrades coi after COI_VERSION changes. Options: ./setup.sh --help
 #
-# Stacks (coi/profiles/) are images coi-<stack> built on coi-base. A stack
-# counts as installed when its image is in the VM, so every run keeps (and
-# after a coi upgrade, rebuilds) all of them.
+# Stacks (coi/profiles/) are images coi-<stack> built on coi-base. Setup
+# builds none: coilab builds a stack's image the first time a project needs
+# it (or --add-stack builds it here). A stack counts as installed when its
+# image is in the VM, so every run keeps (and after a coi upgrade, rebuilds)
+# all of them.
 #
 # GitHub access for containers goes through ~/.ssh/coi-agent.sock, a link to
 # 1Password's SSH agent (README, "GitHub access"). --no-1password points it
@@ -61,7 +63,6 @@ pause_or_later() {
 # Things that still need the user after this run; listed at the end.
 pending=()
 
-DEFAULT_STACK=rails
 # in_list <word> <list...>
 in_list() { local x="$1" y; shift; for y in "$@"; do [ "$x" = "$y" ] && return 0; done; return 1; }
 
@@ -73,13 +74,14 @@ Sets up, repairs or upgrades the coi VM on this Mac. Safe to run again at any
 time: steps already done are skipped, installed stacks are kept.
 
 Stacks are the images projects run in, one per language: ${ALL_STACKS[*]}.
-The first run asks which to install ($DEFAULT_STACK by default). Later runs keep
-the installed ones and add those named with --add-stack.
+Setup installs the base images only; a project without code needs no more.
+'cl' builds a stack the first time a project uses it (5-10 minutes), and
+every later run of setup keeps the installed ones.
 
 Options:
-  --add-stack <stack>   Install this stack too ($(IFS='|'; echo "${ALL_STACKS[*]}")). Repeat for more:
+  --add-stack <stack>   Build this stack now instead of on first use
+                        ($(IFS='|'; echo "${ALL_STACKS[*]}")). Repeat for more:
                         --add-stack node --add-stack rust
-  --no-stacks           First run: install no stack, only the base images.
   --no-1password        Containers get no GitHub access through 1Password
                         (README, "Without 1Password").
   --reset               Delete the VM first, with every container, image and
@@ -90,7 +92,7 @@ Options:
 
 Examples:
   ./setup.sh                          first install, or repair / upgrade
-  ./setup.sh --add-stack node         add the node stack
+  ./setup.sh --add-stack node         build the node stack ahead of its first use
   ./setup.sh --reset                  start over
 EOF
 }
@@ -101,8 +103,7 @@ usage_error() {
 }
 
 ARGS=("$@")        # the original options, for re-running from another place
-stacks=()          # stacks to add, from --add-stack or the first-run question
-no_stacks=false
+stacks=()          # stacks to add, from --add-stack
 use_1password=true
 reset=false
 while [ $# -gt 0 ]; do
@@ -118,15 +119,12 @@ while [ $# -gt 0 ]; do
       in_list "$s" "${ALL_STACKS[@]}" ||
         usage_error "--add-stack: '$s' isn't a stack; choose from: ${ALL_STACKS[*]}."
       in_list "$s" ${stacks[@]+"${stacks[@]}"} || stacks+=("$s") ;;
-    --no-stacks) no_stacks=true ;;
     --no-1password) use_1password=false ;;
     --reset) reset=true ;;
     *) usage_error "Unknown option '$1'." ;;
   esac
   shift
 done
-! $no_stacks || [ ${#stacks[@]} -eq 0 ] ||
-  usage_error "--no-stacks and --add-stack contradict each other; use one."
 
 step "Checking the Mac"
 [ "$(uname -s)" = "Darwin" ] || die "this setup is for macOS."
@@ -325,20 +323,6 @@ if ! limactl list --quiet 2>/dev/null | grep -qx "$VM"; then
            note "At least 50." ;;
       esac
     done
-    if ! $no_stacks && [ ${#stacks[@]} -eq 0 ]; then
-      note "Stacks are the images projects run in, one per language: ${ALL_STACKS[*]}."
-      note "Each takes 5-10 minutes to build; you can add more later: ./setup.sh --add-stack <stack>"
-      while :; do
-        read -rp "    Stacks to install, separated by spaces [$DEFAULT_STACK]: " answer
-        stacks=()
-        bad=""
-        for s in ${answer:-$DEFAULT_STACK}; do
-          if in_list "$s" "${ALL_STACKS[@]}"; then stacks+=("$s"); else bad="$s"; fi
-        done
-        [ -n "$bad" ] || break
-        note "'$bad' isn't a stack; choose from: ${ALL_STACKS[*]}."
-      done
-    fi
   fi
   # Size the VM from this Mac: half its memory (at least 6 GiB), and all
   # CPUs but two (at least 4). Change later with limactl edit (CLAUDE.md).
@@ -391,13 +375,15 @@ note "$(vm coi version | head -1) is installed; its checksum matches the release
 step "Container networking and storage (Incus)"
 # On a fresh Lima VM the installer fails with "Failed to automatically find
 # an unused IPv4 subnet" and leaves the default profile without devices.
-devices="$(vm sudo incus profile device list default)"
-if ! grep -qx eth0 <<<"$devices"; then
+# Asked per device: the layout of `incus profile device list` differs
+# between Incus versions (plain names before, a table since 7.x).
+has_device() { vm sudo incus profile device get default "$1" type >/dev/null 2>&1; }
+if ! has_device eth0; then
   vm sudo incus network show incusbr0 >/dev/null 2>&1 ||
     vm sudo incus network create incusbr0 ipv4.address=10.166.11.1/24 ipv4.nat=true ipv6.address=none
   vm sudo incus profile device add default eth0 nic network=incusbr0 name=eth0
 fi
-if ! grep -qx root <<<"$devices"; then
+if ! has_device root; then
   # The installer creates zfs-pool, or btrfs-pool where ZFS isn't available.
   pool=""
   for p in zfs-pool btrfs-pool; do
@@ -446,7 +432,7 @@ note "Done; the final check at the end shows anything left."
 
 step "Container images"
 note "Images are the starting point of each container. The first run builds them"
-note "(20-30 minutes, no input needed); later runs keep them until coi is upgraded."
+note "(10-15 minutes, no input needed); later runs keep them until coi is upgraded."
 # The VM records the coi version the images were last built with, only after
 # every build has succeeded, so an interrupted rebuild resumes on the next run.
 IMAGES_MARK='$HOME/.coi-images-built-with'
@@ -462,7 +448,7 @@ build() {
   fi
 }
 # The stacks to have: those already installed (their image is in the VM) plus
-# the ones asked for; none installed and none asked for means the default.
+# the ones asked for. None is fine: coilab builds a stack on first use.
 # ${a[@]+...}: macOS bash 3.2 treats an empty array as unset under set -u.
 wanted=()
 for s in "${ALL_STACKS[@]}"; do
@@ -470,7 +456,6 @@ for s in "${ALL_STACKS[@]}"; do
     wanted+=("$s")
   fi
 done
-[ ${#wanted[@]} -gt 0 ] || $no_stacks || wanted=("$DEFAULT_STACK")
 build coi-default
 build coi-base --profile base
 for s in ${wanted[@]+"${wanted[@]}"}; do
@@ -489,9 +474,9 @@ not_installed=()
 for s in "${ALL_STACKS[@]}"; do
   in_list "$s" ${wanted[@]+"${wanted[@]}"} || not_installed+=("$s")
 done
-note "Installed stacks: ${wanted[*]:-none (only the base images)}."
+note "Installed stacks: ${wanted[*]:-none yet (only the base images)}."
 [ ${#not_installed[@]} -eq 0 ] ||
-  note "To add more (${not_installed[*]}): ./setup.sh --add-stack <stack>"
+  note "The others (${not_installed[*]}) are built when a project first needs one."
 
 step "Claude sign-in for containers"
 if [ -s "$TOKEN_FILE" ]; then
@@ -813,10 +798,10 @@ else
   echo "  Add a project and open a session in it:"
 fi
 cat <<EOF
-       cl new <project> git@github.com:<owner>/<project>.git --profile <stack>
+       cl new <project> git@github.com:<owner>/<project>.git
        cl shell <project>         # interactive; or start the hub: cd ~/coilab && claude
      In a new terminal ('cl' = 'coilab'; this one doesn't know it yet). 'cl help'
      lists the rest. Projects live in ~/coilab/projects: the VM sees no other folder.
-     Installed stacks: ${wanted[*]:-none}, plus 'base' for projects without code.
-     Add more: ./setup.sh --add-stack <stack>
+     'cl new' picks the project's stack from its files (${ALL_STACKS[*]}; 'base'
+     for a folder without code) and 'cl' builds that stack's image on first use.
 EOF
