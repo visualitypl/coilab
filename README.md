@@ -332,8 +332,9 @@ Two ways to hand out work:
 
 The hub keeps a list of everything it has started and where each piece of
 work stands in `hub/STATUS.md` (and details per project in
-`hub/<project>.md`). You see the list, with each project's state, when you
-start a hub; `cl status` prints it at any time.
+`hub/<project>.md`). You see it as a board, with each project's state, when
+you start a hub; `cl status` prints it at any time, and `cl status --watch`
+in a spare terminal window keeps it on screen, redrawn every 5 seconds.
 
 The same commands, by hand (`cl` = `coilab`; `cl help` lists all):
 

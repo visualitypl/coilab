@@ -23,8 +23,8 @@ usage() {
 coilab (alias cl) - Claude sessions in coi containers, one per project
 
 Projects:
-  cl status                           the hub's list of work in progress (hub/STATUS.md)
-                                      and cl ls
+  cl status [--watch]                 board of the hub's work in progress (hub/STATUS.md)
+                                      and every project's state; --watch keeps it open
   cl ls                               projects, their profile and state
   cl new <name> [<git-url>] [--profile <p>]
                                       clone (or create, or adopt an existing folder)
@@ -180,25 +180,95 @@ cmd_ls() {
   done
 }
 
-# The hub's work list plus the projects' state. --hook prints it as a Claude
-# Code SessionStart hook result: shown to the developer when a hub starts
-# (systemMessage) and given to the hub (additionalContext).
-cmd_status() {
-  local text json tab
-  text="$(
-    if [ -s "$LAB/hub/STATUS.md" ]; then cat "$LAB/hub/STATUS.md"; else echo "No work recorded yet (hub/STATUS.md)."; fi
-    echo
-    if [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null </dev/null)" = Running ]; then
-      cmd_ls
-    else
-      echo "The VM '$VM' isn't running (limactl start $VM)."
+# The hub's work list (the table in hub/STATUS.md) with each project's
+# container state, as a board. `--watch` redraws it every few seconds;
+# `--hook` prints it as a Claude Code SessionStart hook result: shown to the
+# developer when a hub starts (systemMessage) and given to the hub
+# (additionalContext).
+status_board() {   # $1: 1 = colors
+  {
+    if [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null </dev/null)" != Running ]; then
+      printf 'V\n'
     fi
-  )"
-  if [ "${1:-}" != --hook ]; then printf '%s\n' "$text"; return; fi
+    cmd_ls | awk 'NR > 1 { s = $3; for (i = 4; i <= NF; i++) s = s " " $i; print "P\t" $1 "\t" $2 "\t" s }'
+    if [ -f "$LAB/hub/STATUS.md" ]; then
+      awk -F'|' 'NF >= 7 {
+        for (i = 2; i <= 6; i++) { gsub(/^[ \t]+|[ \t]+$/, "", $i); gsub(/`/, "", $i) }
+        if ($2 == "Project" || $2 ~ /^-+$/) next
+        print "W\t" $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6
+      }' "$LAB/hub/STATUS.md"
+    fi
+    local f id
+    for f in "$STATE"/runs/*.prompt; do
+      [ -f "$f" ] || continue
+      id="$(basename "$f" .prompt)"
+      [ -f "$STATE/runs/$id.exit" ] || printf 'R\t%s\t%s\n' "$(sed -E 's/-[0-9]{8}-[0-9]{6}$//' <<<"$id")" "$id"
+    done
+  } | awk -F'\t' -v color="$1" -v now="$(date '+%a %d %b, %H:%M')" '
+    BEGIN {
+      if (color) { B = "\033[1m"; D = "\033[2m"; N = "\033[0m"; Y = "\033[33m"; G = "\033[32m"
+                   C = "\033[36m"; U = "\033[34m"; E = "\033[31m" }
+      icon["working"] = "▶"; label["working"] = "working";   tint["working"] = U
+      icon["question"] = "?"; label["question"] = "question"; tint["question"] = Y
+      icon["pushed"] = "↑";  label["pushed"] = "pushed";     tint["pushed"] = C
+      icon["pr"] = "⎇";      label["pr"] = "PR open";        tint["pr"] = G
+      icon["done"] = "✓";    label["done"] = "done";         tint["done"] = D
+      icon["blocked"] = "✗"; label["blocked"] = "blocked";   tint["blocked"] = E
+    }
+    $1 == "V" { vm_off = 1 }
+    $1 == "P" { order[++n] = $2; prof[$2] = $3; cstate[$2] = $4 }
+    $1 == "W" {
+      p = $2
+      if (!(p in prof)) { order[++n] = p; prof[p] = "-"; cstate[p] = "no folder" }
+      k = ++cnt[p]; work[p, k] = $3; st[p, k] = $4; ref[p, k] = $5; wait[p, k] = $6
+    }
+    $1 == "R" { runs[$2] = runs[$2] " " $3 }
+    END {
+      printf "\n  %scoilab%s %s· work in progress · %s%s\n", B, N, D, now, N
+      if (vm_off) printf "  %sThe VM is not running: limactl start coi%s\n", E, N
+      if (n == 0) printf "\n  %sNo projects yet: cl new <name> ...%s\n", D, N
+      for (i = 1; i <= n; i++) {
+        p = order[i]; c = cstate[p]; ct = D
+        if (c == "session") ct = G; else if (c == "busy") ct = U; else if (c ~ /^frozen/) ct = E
+        printf "\n  %s%s%s  %s%s%s · %s%s%s\n", B, p, N, D, prof[p], N, ct, c, N
+        if (p in runs) printf "    %s▶ task running:%s%s\n", U, runs[p], N
+        if (!cnt[p]) printf "    %sno work recorded%s\n", D, N
+        for (k = 1; k <= cnt[p]; k++) {
+          s = st[p, k]; ic = (s in icon) ? icon[s] : "·"; lb = (s in label) ? label[s] : s
+          printf "    %s%s %-10s%s %s\n", tint[s], ic, lb, N, work[p, k]
+          line = ref[p, k]
+          w = wait[p, k]
+          if (w != "" && w != "-") {
+            mine = (tolower(w) ~ /^(you|developer)/)
+            if (mine) total++
+            line = line (line == "" ? "" : "  ") (mine ? Y B : D) "→ waiting for " w N
+          }
+          if (line != "") printf "                 %s%s%s\n", D, line, N
+        }
+      }
+      if (total) printf "\n  %s%s%d waiting for you%s\n", Y, B, total, N
+      printf "\n"
+    }'
+}
+
+cmd_status() {
+  local mode="${1:-}" color=0 text json tab out
+  if [ "$mode" = --watch ]; then
+    while :; do
+      out="$(status_board 1)"
+      clear; printf '%s\n\n  %s\n' "$out" "refreshes every 5 s · Ctrl-C closes"
+      sleep 5
+    done
+  fi
+  if [ "$mode" != --hook ]; then
+    if [ -t 1 ]; then color=1; fi
+    status_board "$color"; return
+  fi
+  text="$(status_board 0)"
   # JSON string: escape backslashes, quotes and tabs, join lines with \n.
   tab="$(printf '\t')"
   json="$(printf '%s\n' "$text" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e "s/$tab/\\\\t/g" | awk '{printf "%s\\n", $0}')"
-  printf '{"systemMessage":"coilab status\\n\\n%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"coilab status at session start (hub/STATUS.md, then coilab ls):\\n%s"}}\n' "$json" "$json"
+  printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"coilab status at session start (from hub/STATUS.md and coilab ls):\\n%s"}}\n' "$json" "$json"
 }
 
 cmd_new() {
