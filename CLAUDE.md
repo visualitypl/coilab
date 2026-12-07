@@ -45,6 +45,18 @@ reported to coi upstream.
   when a task will push, so they expect the prompt.
 - Ask before `coilab stop` on a session you didn't start: the developer may
   be in it.
+- **Several hubs run at once**, one per terminal window, each with its own
+  context and usually its own project. Before you start, send to or stop
+  anything in a project, check `coilab ls` and its note: a session or task
+  you didn't start belongs to another hub or the developer, so ask first.
+  Change the sandbox itself (everything under "Maintaining the sandbox")
+  only when asked to in this window: it is one git repository for all hubs.
+- **Keep a note per project in `hub/<project>.md`**: what is being done and
+  why, branch and PR, decisions the developer made, open questions, what
+  comes next. Read it before you work on a project, and update it after
+  each step that changes it (work handed out, a question answered, a push,
+  a PR). A new hub knows only what is written there and what `coilab`
+  shows.
 
 ### coilab
 
