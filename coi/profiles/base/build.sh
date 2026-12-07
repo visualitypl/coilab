@@ -271,3 +271,18 @@ chromedriver --version
 google-chrome --version
 coi-selenium-manager --browser chrome
 # <<< selenium
+
+# tmux starts a window with the PATH of the client that asked for it, not
+# the session's (new-session -e PATH=... has no effect), so the agent coi
+# starts in tmux ran without the mise shims: no ruby, bundle or project
+# node until a shell activated mise. coi starts the agent with a
+# non-interactive `bash -c`, which sources $BASH_ENV: config.toml points it
+# at this file, and the agent and everything it starts inherit the PATH.
+cat > /etc/coi-env.sh <<'COIENV'
+# Sourced by non-interactive bash (BASH_ENV, set in coi-base config.toml).
+case ":$PATH:" in
+  *":/home/code/.local/share/mise/shims:"*) ;;
+  *) export PATH="/home/code/.local/share/mise/shims:$PATH" ;;
+esac
+COIENV
+chmod 644 /etc/coi-env.sh

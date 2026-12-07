@@ -106,3 +106,19 @@ belongs to the coi author.
     keeps a multi-line message in one input)? *Here: `coilab send` does the
     latter through `coi container exec --capture --format raw`, which passes
     arguments without a shell.*
+25. **The profile's `PATH` doesn't reach the agent in tmux.** coi passes
+    `[environment]` to `tmux new-session -e` (seen on v0.18.0: the session
+    environment has the configured `PATH`), but tmux starts a window with
+    the `PATH` of the client that asked for it, here coi's own `tmux
+    new-session` call, so the agent and all its commands run with the
+    default `PATH`. Could coi run `tmux new-session` with that `PATH` in its
+    own environment (or wrap the command in `env PATH=...`)? *Here:
+    `[environment] BASH_ENV` points at a file from
+    `coi/profiles/base/build.sh` that puts the mise shims back.*
+26. **A critical monitor match deletes a persistent container.** With
+    `auto_kill_on_critical`, a "Reverse shell detected" match (here: a
+    diagnostic `bash -ic 'echo $PATH'` run from the host with `incus exec`)
+    killed and removed the project's persistent container with everything
+    installed in it. Could a kill stop or freeze a persistent container
+    instead of deleting it, and could processes started from the host be
+    told apart from the agent's?

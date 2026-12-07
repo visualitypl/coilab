@@ -188,6 +188,17 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 | GitHub key or account for containers | Done by the developer in 1Password and on GitHub, never through you. Repo access: they run `./github-access.sh grant\|revoke <account> <owner>/<repo>` (it changes GitHub, so don't run it without being asked; `show` is read-only). The key never goes on the developer's own account: that would reach all their repos |
 | coi upgrade | Read the CHANGELOG between versions, change `COI_VERSION` in `setup.sh` and run `./setup.sh` (it installs, verifies the checksum and rebuilds the base images and every installed stack, i.e. every `coi-<stack>` image in the VM), update the version in README ("Setup by hand") and docs |
 
+**Don't debug inside a project's container.** coi's monitor watches every
+process in it, including the ones you start with `incus exec` or `coi
+container exec`, and a critical match kills and deletes the container (gems
+and installed runtimes with it) without asking. `bash -i` in a command line
+reads as a reverse shell (critical); reading `/proc/<pid>/environ` and root
+sessions are logged as warnings. Probe in a smoke container instead, keep
+`-i` and `/dev/tcp` out of commands, and never print a process's command
+line or environment: the session's holds the Claude token. What the monitor
+saw is in `~/.coi/logs/<container>.stderr.log` and
+`~/.coi/audit/<container>.jsonl` in the VM.
+
 Before stopping the VM, or running `coi shutdown --all`, check `coilab ls`
 and `coi list` for running containers. The developer may have live sessions.
 

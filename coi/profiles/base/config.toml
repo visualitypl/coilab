@@ -24,6 +24,11 @@ MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS = "ruby,node,python"
 # linux-arm64 build: it answers with the image's chromedriver and Chromium
 # (build.sh).
 SE_MANAGER_PATH = "/usr/local/bin/coi-selenium-manager"
+# tmux starts a window with the PATH of the client that asked for it, not
+# the session's, so the PATH above never reaches the agent coi starts in
+# tmux. Non-interactive bash sources this file (build.sh), which puts the
+# mise shims back; the agent and everything it starts inherit that.
+BASH_ENV = "/etc/coi-env.sh"
 
 [ports]
 pool = 3                     # free identity-mapped ports, listed in COI_PORTS
