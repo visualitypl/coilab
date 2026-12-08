@@ -486,7 +486,7 @@ cmd_read() {
 # the container (the newest ~/.claude/projects/-workspace/*.jsonl): Claude
 # draws full-screen, so tmux keeps no scrollback of long replies. A turn is
 # a message typed in and the worker's text replies up to the next one; tool
-# calls, tool output and subagents are left out.
+# calls, tool output, subagents and their notifications are left out.
 cmd_log() {
   local name="$1" turns="${2:-1}"
   need_project "$name"
@@ -506,7 +506,7 @@ cmd_log() {
             prompt: (.type == "user" and ((.message.content | type) == "string"
                      or any(.message.content[]; .type == "text"))),
             text: (.message.content | text) }
-        | select(.text != "") ]
+        | select(.text != "" and (.text | startswith("<task-notification>") | not)) ]
       | (map(.prompt) | indices(true)) as $starts
       | (if ($starts | length) > $n then $starts[-$n] else 0 end) as $from
       | .[$from:][]
