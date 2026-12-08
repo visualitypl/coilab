@@ -60,6 +60,8 @@ Interactive sessions (Claude in the container's tmux, bypass mode):
                                       (or a PNG the worker saved there), copied to
                                       hub/shots/<name>/ and opened on the Mac
   cl stop <name>                      stop the container (state is kept)
+  cl smoke-clean                      delete every smoke-* project: its container,
+                                      folder, profile and task runs (sandbox checks)
 
 Unattended tasks (headless `claude -p`, no questions asked):
   cl task <name> [--model <m>] [--effort <e>] <prompt...>
@@ -571,6 +573,23 @@ cmd_stop() {
   vm coi container stop "$(container "$1")"
 }
 
+# Smoke projects (projects/smoke-*) are throwaway workspaces for checking
+# the sandbox; this deletes them all, containers included, and nothing else.
+cmd_smoke_clean() {
+  local dir name n=0
+  for dir in "$PROJECTS"/smoke-*; do
+    [ -d "$dir" ] || continue
+    name="$(basename "$dir")"
+    check_name "$name"
+    if [ "$(state "$name")" != none ]; then
+      vm coi shutdown "$(container "$name")" >/dev/null
+    fi
+    rm -rf "${PROJECTS:?}/$name" "${STATE:?}/profiles/$name" "$STATE/runs/$name-"*
+    echo "Deleted $name."; n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] || echo "No smoke projects."
+}
+
 cmd_task() {
   local name="$1"; shift
   need_project "$name"
@@ -716,6 +735,7 @@ case "$cmd" in
     done
     [ $# -ge 1 ] || die "$usage_task"
     check_model_effort; need_vm; cmd_task "$name" "$@" ;;
+  smoke-clean) need_vm; cmd_smoke_clean ;;
   log)
     [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl log <name> [<turns>]"; need_vm; cmd_log "$@" ;;
   read|wait)

@@ -233,9 +233,9 @@ and `coi list` for running containers. The developer may have live sessions.
    prompt>"`. Plain `coi run -- <cmd>` doesn't seed Claude config.
 4. `coilab` changes: `coilab new smoke-hub --profile base`, then `start`,
    `send`, `wait`, `stop`, and a `task`.
-5. Clean up: `coi shutdown <container>` for the smoke containers, then
-   `rm -rf ~/coilab/projects/smoke-* ~/coilab/state/profiles/smoke-*
-   ~/coilab/state/runs/smoke-*`. Smoke folders are the one exception to
-   "don't touch `projects/`".
+5. Clean up: `coilab smoke-clean` deletes every `projects/smoke-*` with its
+   container, profile and runs (your permissions block `rm` in `projects/`
+   itself). Smoke folders are the one exception to "don't touch
+   `projects/`"; keep every throwaway workspace named `smoke-*`.
 
 Commit and push changes once verified.
