@@ -333,15 +333,20 @@ Two ways to hand out work:
   clear end.
 - **Session**: `coilab start <project>`, then `send` / `wait` / `read`. An
   interactive Claude in the container's tmux, for planning and anything
-  with questions. `start` opens a terminal window attached to it (iTerm2 or
-  Terminal, whichever the hub runs in; `--no-window` or `COILAB_WINDOW=0`
-  turns that off): you see what the hub and the worker say, can type an
-  answer yourself, and see what git is doing when 1Password asks for the
-  GitHub key. The first time, macOS asks whether your terminal may control
-  itself. Closing the window or Ctrl-b d only detaches; `cl attach
-  <project>` attaches again from any terminal, and `cl window <project>`
-  opens a new attached window. You and the hub share one
-  input line: tell the hub when you take over.
+  with questions. `start` opens it attached on your screen (in iTerm2 a
+  new tab of the current window, in Terminal a new window; `--no-window`
+  or `COILAB_WINDOW=0` turns that off): you see what the hub and the
+  worker say, can type yourself, and see what git is doing when 1Password
+  asks for the GitHub key. The first time, macOS asks whether your
+  terminal may control itself. Closing the tab or Ctrl-b d only detaches;
+  `cl attach <project>` attaches again from any terminal, and `cl window
+  <project>` opens a new attached tab. You and the hub share one input
+  line.
+
+By default the hub uses sessions with a tab: it sends the first brief,
+and from then on you talk to the worker in its tab yourself; the hub only
+follows it to keep the status and notes current. Say "no window" or "as
+a task" when you want otherwise for a piece of work.
 
 The hub keeps a list of everything it has started and where each piece of
 work stands in `hub/STATUS.md` (and details per project in

@@ -37,12 +37,12 @@ Projects:
 Interactive sessions (Claude in the container's tmux, bypass mode):
   cl shell <name>                     open it in this terminal (start or attach);
                                       detach with Ctrl-b d, end it with `close`
-  cl start <name> [--no-window]       start it in the background, and open a terminal
-                                      window attached to it (iTerm2 or Terminal) to
+  cl start <name> [--no-window]       start it in the background, and open it attached
+                                      (iTerm2: a new tab; Terminal: a new window) to
                                       watch or answer in; COILAB_WINDOW=0 does the same
                                       as --no-window
   cl attach <name>                    attach this terminal to a running session
-  cl window <name>                    open a new terminal window attached to it
+  cl window <name>                    open a new tab (or window) attached to it
   cl send <name> <text...>            type a message into the session and press Enter
                                       (text "-" reads it from stdin)
   cl read <name> [<lines>]            print the session's screen (+ scrollback lines)
@@ -334,7 +334,8 @@ cmd_shell() {
   coi_in "$1" shell
 }
 
-# Opens a terminal window on the Mac attached to the project's session, so
+# Opens the project's session on the Mac, in a new tab of the current iTerm2
+# window (a new window when it has none, or in Terminal), so
 # the developer can watch the worker and type into it. The same tmux session
 # as the hub's send/read: closing the window (or Ctrl-b d) only detaches.
 open_window() {
@@ -348,8 +349,12 @@ open_window() {
       osascript >/dev/null 2>&1 </dev/null \
         -e 'on run argv' \
         -e 'tell application "iTerm2"' \
-        -e 'set w to (create window with default profile)' \
-        -e 'tell current session of w to write text (item 1 of argv)' \
+        -e 'if (count of windows) = 0 then' \
+        -e 'set t to current tab of (create window with default profile)' \
+        -e 'else' \
+        -e 'tell current window to set t to (create tab with default profile)' \
+        -e 'end if' \
+        -e 'tell current session of t to write text (item 1 of argv)' \
         -e 'end tell' \
         -e 'end run' "$cmd" ;;
     Apple_Terminal)

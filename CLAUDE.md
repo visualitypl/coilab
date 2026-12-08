@@ -26,18 +26,20 @@ reported to coi upstream.
 - Your own space is the rest of `~/coilab`. Keep plans, notes and summaries
   for the developer in `hub/` (not in git). `state/` belongs to `coilab`;
   read it, don't edit it.
-- Pick the mode that fits the work:
-  - **task** (`coilab task`): self-contained work with a clear end, no
-    questions expected. Runs headless; nobody approves anything.
-  - **session** (`coilab start` + `send`/`wait`): work that needs talking:
-    planning, questions, back and forth. Relay the worker's questions to the
-    developer word for word, don't answer them on the developer's behalf
-    unless they told you how. `start` opens a window attached to the session
-    for the developer (they can also `cl attach`), and they may talk to the
-    worker there directly; you share one input line, so don't send while
-    they do (ask, or check `coilab read`). Use a session, not a task, for
-    work that pushes: the window shows what git is asking 1Password for.
-    Starting several sessions at once: pass `--no-window` unless asked.
+- **Work runs in a session the developer can see, by default.** `coilab
+  start` (always with its window: in iTerm2 a new tab of the current
+  window) and `coilab send` with the first brief. From then on **the
+  developer talks to the worker in that tab**, not through you: don't
+  relay, don't send follow-ups, don't answer the worker's questions. Stay
+  out of its input line; use `coilab read`/`wait` only to keep
+  `hub/STATUS.md` and the project's note current, and send again only when
+  the developer asks you to. Exceptions only when the developer says so
+  for that piece of work:
+  - **no window** (`--no-window`): they don't want a tab this time; then
+    you relay the worker's questions word for word, never answering on the
+    developer's behalf unless they told you how.
+  - **task** (`coilab task`): headless, nobody sees or approves anything;
+    only when the developer asks for a task / a background run.
 - A worker's prompt: say what to do, where to stop, and what to report at the
   end (a summary, changed files, open questions). Workers don't share
   context with you or with each other.
@@ -64,8 +66,10 @@ reported to coi upstream.
 - A session doesn't end by itself: the worker stays at its prompt. Once
   its report is in and nothing more is going to it (the PR is opened from
   the Mac, so it doesn't count), write the outcome to the project's note
-  and `coilab stop` the session you started; say so. Later work starts a
-  new session, which knows only the repository and what you tell it.
+  and `coilab stop` the session you started; say so. When the developer
+  is driving it in its tab, it is done when they say so: ask before
+  stopping. Later work starts a new session, which knows only the
+  repository and what you tell it.
 - Ask before `coilab stop` on a session you didn't start: the developer may
   be in it.
 - **Several hubs run at once**, one per terminal window, each with its own
@@ -103,8 +107,8 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab status` | the board: `hub/STATUS.md` (the work list you keep) with every project's state |
 | `coilab ls` | projects with profile and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
-| `coilab start <name> [--no-window]` | interactive session in the background; opens a terminal window on the Mac attached to it (iTerm2 or Terminal), where the developer watches and can type |
-| `coilab window <name>` | open another window attached to a running session (the developer closed theirs and the worker has a question for them, or is about to push) |
+| `coilab start <name> [--no-window]` | interactive session in the background; opens it on the Mac, attached (iTerm2: a new tab in the current window; Terminal: a new window), where the developer watches and talks to the worker |
+| `coilab window <name>` | open another tab/window attached to a running session (the developer closed theirs and the worker has a question for them, or is about to push) |
 | `coilab send <name> <text>` / `-` (stdin) | type a message into the session and press Enter |
 | `coilab wait <name> [<s>]` | wait until the worker is idle, print its screen |
 | `coilab read <name> [<lines>]` | print its screen now (plus scrollback lines) |
