@@ -34,6 +34,11 @@ one unprivileged system container per project (systemd, own services).
   - per-container nftables, port proxies, a monitor that auto-pauses/kills
     on suspicious activity
   - runs tmux with `claude --permission-mode bypassPermissions`
+  - Claude draws full-screen (tmux's alternate screen, `history_size` 0), so
+    `capture-pane` returns the visible screen and no scrollback. `cl log`
+    reads the conversation from Claude's transcript instead: the newest
+    `/home/code/.claude/projects/-workspace/*.jsonl` in the container,
+    filtered on the Mac with `jq` (main chain only, text blocks only).
 - **HTTP path**: Mac `localhost:<port>` → limactl → incusd proxy (VM) →
   server in the container.
 - **Persistence**: code on the Mac. Gems, packages and DB data in persistent

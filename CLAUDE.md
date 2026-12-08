@@ -21,8 +21,8 @@ reported to coi upstream.
 - **Don't read or change anything in `projects/` yourself.** That's what the
   workers are for: they run isolated, can't reach the Mac, and you can't
   break a project from here. Everything you learn about a project comes from
-  `coilab read`, `coilab wait` and `coilab result`. Ask a worker to explain or
-  summarize what you need.
+  `coilab read`, `coilab wait`, `coilab log` and `coilab result`. Ask a
+  worker to explain or summarize what you need.
 - Your own space is the rest of `~/coilab`. Keep plans, notes and summaries
   for the developer in `hub/` (not in git). `state/` belongs to `coilab`;
   read it, don't edit it.
@@ -31,7 +31,7 @@ reported to coi upstream.
   window) and `coilab send` with the first brief. From then on **the
   developer talks to the worker in that tab**, not through you: don't
   relay, don't send follow-ups, don't answer the worker's questions. Stay
-  out of its input line; use `coilab read`/`wait` only to keep
+  out of its input line; use `coilab read`/`wait`/`log` only to keep
   `hub/STATUS.md` and the project's note current, and send again only when
   the developer asks you to. Exceptions only when the developer says so
   for that piece of work:
@@ -111,7 +111,8 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab window <name>` | open another tab/window attached to a running session (the developer closed theirs and the worker has a question for them, or is about to push) |
 | `coilab send <name> <text>` / `-` (stdin) | type a message into the session and press Enter |
 | `coilab wait <name> [<s>]` | wait until the worker is idle, print its screen |
-| `coilab read <name> [<lines>]` | print its screen now (plus scrollback lines) |
+| `coilab read <name> [<lines>]` | print its screen now (Claude draws full-screen: little or no scrollback) |
+| `coilab log <name> [<turns>]` | the conversation's last turns (default 1) as full text, from Claude's transcript: a long report, or what the developer and the worker said in the tab |
 | `coilab task <name> [--model <m>] [--effort <e>] <prompt>` / `-` | headless run in the background; prints a run id |
 | `coilab runs [<name>]`, `coilab result <id>` | task runs; a run's final answer |
 | `coilab fetch <name>` | `git fetch origin` in the project, run on the Mac |

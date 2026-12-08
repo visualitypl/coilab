@@ -49,7 +49,11 @@ Interactive sessions (Claude in the container's tmux, bypass mode):
   cl window <name>                    open a new tab (or window) attached to it
   cl send <name> <text...>            type a message into the session and press Enter
                                       (text "-" reads it from stdin)
-  cl read <name> [<lines>]            print the session's screen (+ scrollback lines)
+  cl read <name> [<lines>]            print the session's screen (+ scrollback lines; Claude
+                                      draws full-screen, so there is little or none)
+  cl log <name> [<turns>]             the session's conversation as text, from Claude's
+                                      transcript: the last turns (default 1), each your
+                                      message and the worker's full replies
   cl wait <name> [<seconds>]          wait until Claude is idle (default 900 s), then read
   cl shot <name> [<url|/path|/file.png>] [--no-open]
                                       screenshot of the app running in the container
@@ -476,6 +480,38 @@ cmd_read() {
   ctmux "$name" capture-pane -p -J -S "-$lines" -t "$(tmux_target "$name")"
 }
 
+# The conversation of a project's session, read from Claude's transcript in
+# the container (the newest ~/.claude/projects/-workspace/*.jsonl): Claude
+# draws full-screen, so tmux keeps no scrollback of long replies. A turn is
+# a message typed in and the worker's text replies up to the next one; tool
+# calls, tool output and subagents are left out.
+cmd_log() {
+  local name="$1" turns="${2:-1}"
+  need_project "$name"
+  [[ "$turns" =~ ^[1-9][0-9]*$ ]] || die "turns must be a number from 1."
+  case "$(state "$name")" in
+    session|busy) ;;
+    *) die "'$name' isn't running." ;;
+  esac
+  vm incus exec "$(container "$name")" --user "$CODE_UID" --group "$CODE_UID" -- sh -c \
+    'f="$(ls -t /home/code/.claude/projects/-workspace/*.jsonl 2>/dev/null | head -n 1)"; [ -n "$f" ] && cat "$f"' |
+    jq -rs --argjson n "$turns" '
+      def text: if type == "string" then .
+        else map(select(.type == "text") | .text) | join("\n") end;
+      [ .[] | select((.type == "user" or .type == "assistant")
+                     and (.isSidechain | not) and (.isMeta | not))
+        | { role: .type,
+            prompt: (.type == "user" and ((.message.content | type) == "string"
+                     or any(.message.content[]; .type == "text"))),
+            text: (.message.content | text) }
+        | select(.text != "") ]
+      | (map(.prompt) | indices(true)) as $starts
+      | (if ($starts | length) > $n then $starts[-$n] else 0 end) as $from
+      | .[$from:][]
+      | (if .role == "user" then "### you" else "### worker" end) + "\n" + .text + "\n"' ||
+    die "no transcript of a session in '$name' yet."
+}
+
 cmd_wait() {
   local name="$1" timeout="${2:-900}" prev="" cur same=0 waited=0
   need_project "$name"; need_session "$name"
@@ -680,6 +716,8 @@ case "$cmd" in
     done
     [ $# -ge 1 ] || die "$usage_task"
     check_model_effort; need_vm; cmd_task "$name" "$@" ;;
+  log)
+    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl log <name> [<turns>]"; need_vm; cmd_log "$@" ;;
   read|wait)
     [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl $cmd <name> [<n>]"; need_vm; "cmd_$cmd" "$@" ;;
   shot)

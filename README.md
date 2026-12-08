@@ -331,7 +331,8 @@ Two ways to hand out work:
   (`claude -p`) in the project's container, in the background. Nobody is
   asked anything; the final answer lands in `state/runs/`. For work with a
   clear end.
-- **Session**: `coilab start <project>`, then `send` / `wait` / `read`. An
+- **Session**: `coilab start <project>`, then `send` / `wait` / `read` /
+  `log` (`read` shows the screen, `log` the full text of the last turns). An
   interactive Claude in the container's tmux, for planning and anything
   with questions. `start` opens it attached on your screen (in iTerm2 a
   new tab of the current window, in Terminal a new window; `--no-window`
