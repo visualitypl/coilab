@@ -122,3 +122,13 @@ belongs to the coi author.
     installed in it. Could a kill stop or freeze a persistent container
     instead of deleting it, and could processes started from the host be
     told apart from the agent's?
+27. **Model and effort changes don't reach a reused persistent container.**
+    `[tool.claude] model`/`effort_level` land in `settings.json` only when
+    coi seeds a container; on reuse it updates the container's environment,
+    which the `env` block in the old `settings.json` overrides, so a
+    session keeps the model and effort of the container's first run.
+    Could coi refresh these keys in `settings.json` on reuse (or drop them
+    there and rely on the container environment), and could `coi shell`/
+    `coi run` take `--model`/`--effort`? *Here: `coilab` writes an
+    inheriting profile per model/effort and strips the keys from the
+    stopped container's files before reuse.*

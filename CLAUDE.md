@@ -107,17 +107,24 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab status` | the board: `hub/STATUS.md` (the work list you keep) with every project's state |
 | `coilab ls` | projects with profile and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
-| `coilab start <name> [--no-window]` | interactive session in the background; opens it on the Mac, attached (iTerm2: a new tab in the current window; Terminal: a new window), where the developer watches and talks to the worker |
+| `coilab start <name> [--model <m>] [--effort <e>] [--no-window]` | interactive session in the background; opens it on the Mac, attached (iTerm2: a new tab in the current window; Terminal: a new window), where the developer watches and talks to the worker |
 | `coilab window <name>` | open another tab/window attached to a running session (the developer closed theirs and the worker has a question for them, or is about to push) |
 | `coilab send <name> <text>` / `-` (stdin) | type a message into the session and press Enter |
 | `coilab wait <name> [<s>]` | wait until the worker is idle, print its screen |
 | `coilab read <name> [<lines>]` | print its screen now (plus scrollback lines) |
-| `coilab task <name> <prompt>` / `-` | headless run in the background; prints a run id |
+| `coilab task <name> [--model <m>] [--effort <e>] <prompt>` / `-` | headless run in the background; prints a run id |
 | `coilab runs [<name>]`, `coilab result <id>` | task runs; a run's final answer |
 | `coilab fetch <name>` | `git fetch origin` in the project, run on the Mac |
 | `coilab push <name> [<branch>]` | push a feature branch from the Mac (default: the current one); refuses protected branches and the default branch, never forces |
 | `coilab shot <name> [<url\|/path\|/file.png>] [--no-open]` | screenshot of the app running in the container, or a PNG the worker saved there, copied to `hub/shots/<name>/` and opened on the Mac; prints the file's path |
 | `coilab stop <name>` | stop the container; gems, DB and files stay |
+
+**Model and effort** default to `opus` and `medium` (`coi/config.toml`).
+The developer often picks others for a piece of work ("with Fable",
+"effort high"): pass them as `--model` (`opus`, `fable`, `sonnet`,
+`haiku` or a full id) and `--effort` (`low`, `medium`, `high`, `xhigh`,
+`max`) to `start` or `task`, and note them in the project's note. A
+running session keeps its effort; for another one, start a new session.
 
 The developer gives you a folder or a repo, not a stack: there is no default
 stack, and many projects have no code at all (notes, planning,

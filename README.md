@@ -343,6 +343,16 @@ Two ways to hand out work:
   <project>` opens a new attached tab. You and the hub share one input
   line.
 
+**Model and effort.** Both come from `coi/config.toml` (`opus`,
+`medium`). `--model` (`opus`, `fable`, `sonnet`, `haiku` or a full model
+id) and `--effort` (`low` to `max`) on `start` or `task` change them for
+that run: `cl start shop --model fable --effort high`. Tell the hub
+("start it with Fable") and it passes them on. `coilab` writes a profile
+that inherits the project's and sets only these two (in the VM, under
+`~/.coi/profiles/`), so the container stays the same. In a running
+session `/model` switches the model; the effort stays fixed until the
+next session.
+
 By default the hub uses sessions with a tab: it sends the first brief,
 and from then on you talk to the worker in its tab yourself; the hub only
 follows it to keep the status and notes current. Say "no window" or "as

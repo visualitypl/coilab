@@ -126,6 +126,23 @@ one unprivileged system container per project (systemd, own services).
 
 ## Verified behaviors and fixes
 
+- **Model and effort per run** (verified 2026-12-08, v0.18.0): `[tool.claude]`
+  `model`/`effort_level` merge from a profile (`internal/config/merge.go`,
+  `mergeScalar`) and a child profile inherits `context` when it sets none
+  (`mergeProfiles`). `coilab start/task --model/--effort` writes
+  `~/.coi/profiles/<profile>--<model>--<effort>/config.toml` in the VM (a
+  trusted scan location; `inherits` the project's profile) and runs with it.
+  On a reused persistent container coi doesn't seed `settings.json` again
+  ("Reusing existing claude config"); it only updates the container's
+  environment (`internal/session/setup_toolenv.go`), and the `env` block left
+  in `settings.json` from the first seed wins over it. So `coilab` drops
+  `effortLevel`, `env.ANTHROPIC_MODEL` and `env.CLAUDE_CODE_EFFORT_LEVEL` from
+  `~/.claude/settings.json` and `~/.claude.json` of a stopped container with
+  `incus file pull/push` before reusing it. Starting the container first
+  doesn't work: coi then takes slot 1 as occupied and creates slot 2.
+  Checked on one container in a row: sonnet/high, default (opus/medium),
+  fable/max sessions, a fable/low task and a default task.
+
 - **Monitoring**: the default 50 MB threshold froze the container during
   `mise install ruby`. The write detector counts container-wide cgroup IO and
   reuses `file_read_threshold_mb`, so it's raised in `coi/config.toml`.
