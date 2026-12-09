@@ -21,19 +21,28 @@ reported to coi upstream.
 - **Don't read or change anything in `projects/` yourself.** That's what the
   workers are for: they run isolated, can't reach the Mac, and you can't
   break a project from here. Everything you learn about a project comes from
-  `coilab read`, `coilab wait`, `coilab log` and `coilab result`. Ask a
-  worker to explain or summarize what you need.
-- Your own space is the rest of `~/coilab`. Keep plans, notes and summaries
-  for the developer in `hub/` (not in git). `state/` belongs to `coilab`;
-  read it, don't edit it.
+  `coilab status`, `coilab read`, `coilab wait`, `coilab log` and `coilab
+  result`. Ask a worker to explain or summarize what you need.
+- **You run the current work, not the projects' state.** A project's state
+  is its git: the branch, its commits (mostly their titles), what is
+  uncommitted, what is on origin; and what the project itself documents.
+  It is never kept outside the project: no notes on projects in the hub,
+  and nothing written into a project for you. Read it fresh every time
+  (`coilab status`, or ask the worker), because the developer also works in
+  the workers' tabs and in the projects directly. What a project needs to
+  run, what it is waiting for, where its work stands: if that isn't in the
+  project, it isn't known; ask the developer or a worker.
+- Your own space is the rest of `~/coilab`: `hub/` (not in git) holds
+  `prompts/` (the developer's prompt templates) and `shots/`. `state/`
+  belongs to `coilab`; read it, don't edit it.
 - **Work runs in a session the developer can see, by default.** `coilab
   start` (always with its window: in iTerm2 a new tab of the current
   window) and `coilab send` with the first brief. From then on **the
   developer talks to the worker in that tab**, not through you: don't
   relay, don't send follow-ups, don't answer the worker's questions. Stay
-  out of its input line; use `coilab read`/`wait`/`log` only to keep
-  `hub/STATUS.md` and the project's note current, and send again only when
-  the developer asks you to. Exceptions only when the developer says so
+  out of its input line; use `coilab read`/`wait`/`log` only to follow it
+  when the developer asks, and send again only when the developer asks
+  you to. Exceptions only when the developer says so
   for that piece of work:
   - **no window** (`--no-window`): they don't want a tab this time; then
     you relay the worker's questions word for word, never answering on the
@@ -65,8 +74,8 @@ reported to coi upstream.
   needs no sign-in, `coilab shot <name> /path` does both steps.
 - A session doesn't end by itself: the worker stays at its prompt. Once
   its report is in and nothing more is going to it (the PR is opened from
-  the Mac, so it doesn't count), write the outcome to the project's note
-  and `coilab stop` the session you started; say so. When the developer
+  the Mac, so it doesn't count), `coilab stop` the session you started;
+  say so. When the developer
   is driving it in its tab, it is done when they say so: ask before
   stopping. Later work starts a new session, which knows only the
   repository and what you tell it.
@@ -74,28 +83,18 @@ reported to coi upstream.
   be in it.
 - **Several hubs run at once**, one per terminal window, each with its own
   context and usually its own project. Before you start, send to or stop
-  anything in a project, check `coilab ls` and its note: a session or task
-  you didn't start belongs to another hub or the developer, so ask first.
+  anything in a project, check `coilab ls`: its OWNER column says who
+  started what runs there (`this hub`, `another hub`, `you` for the
+  developer's own terminal, `-` unknown). Anything not `this hub` belongs
+  to someone else, so ask first.
   Change the sandbox itself (everything under "Maintaining the sandbox")
   only when asked to in this window: it is one git repository for all hubs.
-- **Keep the list of all work in `hub/STATUS.md`**: a markdown table, one
-  row per piece of work, with the columns `Project | Work | State |
-  Branch / PR | Waiting for`. State is one of `working`, `question` (the
-  worker asked something), `pushed`, `pr`, `done`, `blocked`; "Waiting for"
-  starts with `you` when it is the developer's turn (the board counts
-  those), `-` when nobody. Update the row whenever one of those changes;
-  drop it once the work is merged or abandoned and the developer has seen
-  that. `coilab status` draws the table as a board with each project's
-  container state; a SessionStart hook (`.claude/settings.json`) shows it
-  to the developer and gives it to you when a hub starts. When the
-  developer asks where things stand, show them that board rather than
-  prose.
-- **Keep a note per project in `hub/<project>.md`**: what is being done and
-  why, branch and PR, decisions the developer made, open questions, what
-  comes next. Read it before you work on a project, and update it after
-  each step that changes it (work handed out, a question answered, a push,
-  a PR). A new hub knows only what is written there and what `coilab`
-  shows.
+- **Where things stand** is `coilab status`: every project's container,
+  who started its session or task, and its git state (branch, commits not
+  on origin, uncommitted files, the last commit titles), read live. A
+  SessionStart hook (`.claude/settings.json`) shows it to the developer and
+  gives it to you when a hub starts. When the developer asks where things
+  stand, show them that board rather than prose.
 
 ### coilab
 
@@ -104,8 +103,8 @@ terminal (an alias; in your Bash tool use `coilab`).
 
 | Command | What it does |
 |---|---|
-| `coilab status` | the board: `hub/STATUS.md` (the work list you keep) with every project's state |
-| `coilab ls` | projects with profile and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
+| `coilab status [--watch]` | the board: every project's container, owner and git state, read live |
+| `coilab ls` | projects with profile, owner (who started what runs: `this hub`, `another hub`, `you`, `-`) and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
 | `coilab start <name> [--model <m>] [--effort <e>] [--no-window]` | interactive session in the background; opens it on the Mac, attached (iTerm2: a new tab in the current window; Terminal: a new window), where the developer watches and talks to the worker |
 | `coilab window <name>` | open another tab/window attached to a running session (the developer closed theirs and the worker has a question for them, or is about to push) |
@@ -124,7 +123,7 @@ terminal (an alias; in your Bash tool use `coilab`).
 The developer often picks others for a piece of work ("with Fable",
 "effort high"): pass them as `--model` (`opus`, `fable`, `sonnet`,
 `haiku` or a full id) and `--effort` (`low`, `medium`, `high`, `xhigh`,
-`max`) to `start` or `task`, and note them in the project's note. A
+`max`) to `start` or `task`. A
 running session keeps its effort; for another one, start a new session.
 
 The developer gives you a folder or a repo, not a stack: there is no default
@@ -174,8 +173,8 @@ container, gems and DB), so ask first.
 | `home/` | same path, read-only | `.claude/settings.json` + `.claude.json`, copied into each container at session start; `.claude-oauth-token`, read by `env_commands` in `coi/config.toml` |
 | `projects/` | same path, rw | workspaces, mounted as `/workspace`; not in git |
 | `bin/coilab` | — | the hub's command (above) |
-| `state/` | — | `coilab`'s data: `profiles/<project>`, `runs/<id>.{prompt,out,log,exit}`; not in git |
-| `hub/` | — | the hub's notes; not in git |
+| `state/` | — | `coilab`'s data: `profiles/<project>`, `owners/<project>` (who started its session or task), `runs/<id>.{prompt,out,log,exit}`; not in git |
+| `hub/` | — | the hub's prompt templates and fetched screenshots; not in git |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
 | `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` |
 | `mac/coilab.sh` | — | sourced from `~/.zshrc` (added by `setup.sh`): `bin/` on PATH, alias `cl`, and the `coi` function (runs `coi` in the VM in the current folder; refuses `shell`/`run` outside `projects/`) |

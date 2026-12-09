@@ -24,9 +24,11 @@ usage() {
 coilab (alias cl) - Claude sessions in coi containers, one per project
 
 Projects:
-  cl status [--watch]                 board of the hub's work in progress (hub/STATUS.md)
-                                      and every project's state; --watch keeps it open
-  cl ls                               projects, their profile and state
+  cl status [--watch]                 board: every project's container, who started its
+                                      session or task, and its git state (branch,
+                                      ahead/behind, uncommitted files, last commits);
+                                      --watch keeps it open
+  cl ls                               projects, their profile, state and owner
   cl new <name> [<git-url>] [--profile <p>]
                                       clone (or create, or adopt an existing folder)
                                       ~/coilab/projects/<name>. The profile comes from
@@ -221,14 +223,46 @@ model_note() {  # " (model ..., effort ...)" when --model/--effort were given
   [ -z "$MODEL$EFFORT" ] || printf ' (model %s, effort %s)' "${MODEL:-default}" "${EFFORT:-default}"
 }
 
+# Who runs coilab: a hub (Claude Code on the Mac, CLAUDECODE set), named by
+# its terminal tab or window, since there is one hub per window; or "you",
+# the developer in their own terminal. A session or task records who started
+# it (state/owners/<project>), so hubs can tell their own work from another
+# hub's or the developer's.
+caller() {
+  local id
+  if [ -n "${CLAUDECODE:-}" ]; then
+    id="${ITERM_SESSION_ID#*:}"; [ -n "$id" ] || id="${TERM_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-unknown}}"
+    printf 'hub:%s' "$id"
+  else
+    printf 'you'
+  fi
+}
+record_owner() {  # $1 project, $2 session|task
+  mkdir -p "$STATE/owners"
+  printf '%s\t%s\t%s\n' "$(caller)" "$2" "$(date '+%Y-%m-%d %H:%M')" > "$STATE/owners/$1"
+}
+# "this hub" / "another hub" / "you" (seen from a hub), "a hub" / "you" (seen
+# from the developer's terminal), "-": who started what runs in a project
+owner_of() {
+  local f="$STATE/owners/$1" who me
+  [ -s "$f" ] || { echo -; return; }
+  who="$(cut -f1 "$f")"; me="$(caller)"
+  if [ "$who" = "$me" ]; then
+    if [ "$me" = you ]; then echo you; else echo "this hub"; fi
+  elif [ "$who" = you ]; then echo you
+  elif [ "$me" = you ]; then echo "a hub"
+  else echo "another hub"
+  fi
+}
+
 # --- commands ------------------------------------------------------------
 
-cmd_ls() {
-  [ -d "$PROJECTS" ] || { echo "No projects yet: cl new <name> ..."; return; }
-  local containers sessions d name c status st
+# One line per project: name, profile, owner, state (tab-separated).
+projects_tsv() {
+  [ -d "$PROJECTS" ] || return 0
+  local containers sessions d name c status st own
   containers="$(vm incus list --format csv --columns ns 2>/dev/null || true)"
   sessions="$(vm coi tmux list --format json 2>/dev/null || true)"
-  printf '%-28s %-10s %s\n' PROJECT PROFILE STATE
   for d in "$PROJECTS"/*/; do
     [ -d "$d" ] || continue
     name="$(basename "$d")"
@@ -241,79 +275,83 @@ cmd_ls() {
       FROZEN) st="frozen (coi monitor; coi list shows why)" ;;
       *) st=stopped ;;
     esac
-    printf '%-28s %-10s %s\n' "$name" "$(profile_of "$name")" "$st"
+    case "$st" in none|stopped) own=- ;; *) own="$(owner_of "$name")" ;; esac
+    printf '%s\t%s\t%s\t%s\n' "$name" "$(profile_of "$name")" "$own" "$st"
   done
 }
 
-# The hub's work list (the table in hub/STATUS.md) with each project's
-# container state, as a board. `--watch` redraws it every few seconds;
-# `--hook` prints it as a Claude Code SessionStart hook result: shown to the
-# developer when a hub starts (systemMessage) and given to the hub
-# (additionalContext).
+cmd_ls() {
+  [ -d "$PROJECTS" ] || { echo "No projects yet: cl new <name> ..."; return; }
+  printf '%-28s %-10s %-12s %s\n' PROJECT PROFILE OWNER STATE
+  projects_tsv | while IFS=$'\t' read -r name prof own st; do
+    printf '%-28s %-10s %-12s %s\n' "$name" "$prof" "$own" "$st"
+  done
+}
+
+# Every project at a glance, read fresh each time (coilab keeps no notes on
+# projects): its container, who started what runs in it, and its git state
+# on the Mac (branch, commits not on its upstream, uncommitted files, the last
+# commits). `--watch` redraws it every few seconds; `--hook` prints it as a
+# Claude Code SessionStart hook result: shown to the developer when a hub
+# starts (systemMessage) and given to the hub (additionalContext).
+git_summary() {   # $1 project, $2..: colors B D N Y G C
+  local name="$1" B="$2" D="$3" N="$4" Y="$5" G="$6" C="$7" ws br up ab ahead behind dirty line
+  ws="$(workspace "$name")"
+  [ -d "$ws/.git" ] || { printf '    %sno git repository%s\n' "$D" "$N"; return; }
+  br="$(hostgit "$name" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "(detached $(hostgit "$name" rev-parse --short HEAD 2>/dev/null))")"
+  line="    ${G}⎇ $br$N"
+  # Workers can't set an upstream (.git/config is read-only in the container),
+  # so a branch is compared with its namesake on origin when it has none.
+  up="$(hostgit "$name" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)"
+  if [ -z "$up" ] && hostgit "$name" rev-parse --verify --quiet "refs/remotes/origin/$br" >/dev/null 2>&1; then
+    up="origin/$br"
+  fi
+  if [ -n "$up" ]; then
+    ab="$(hostgit "$name" rev-list --left-right --count "HEAD...$up" 2>/dev/null || echo '0 0')"
+    ahead="${ab%%[[:space:]]*}"; behind="${ab##*[[:space:]]}"
+    [ "$ahead" = 0 ] || line="$line  ${C}↑$ahead not pushed$N"
+    [ "$behind" = 0 ] || line="$line  ${D}↓$behind on $up$N"
+  else
+    line="$line  ${C}not on origin$N"
+  fi
+  dirty="$(hostgit "$name" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$dirty" = 0 ] || line="$line  ${Y}$dirty uncommitted$N"
+  printf '%s\n' "$line"
+  hostgit "$name" log -3 --format="      $D%h$N %<(90,trunc)%s $D(%cr)$N" 2>/dev/null || true
+}
+
 status_board() {   # $1: 1 = colors
-  {
-    if [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null </dev/null)" != Running ]; then
-      printf 'V\n'
+  local B="" D="" N="" Y="" G="" C="" U="" E=""
+  if [ "$1" = 1 ]; then
+    B=$'\033[1m' D=$'\033[2m' N=$'\033[0m' Y=$'\033[33m' G=$'\033[32m'
+    C=$'\033[36m' U=$'\033[34m' E=$'\033[31m'
+  fi
+  printf '\n  %scoilab%s %s· %s%s\n' "$B" "$N" "$D" "$(date '+%a %d %b, %H:%M')" "$N"
+  if [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null </dev/null)" != Running ]; then
+    printf '  %sThe VM is not running: limactl start coi%s\n\n' "$E" "$N"; return
+  fi
+  local lines name prof own st ct f id since
+  lines="$(projects_tsv)"
+  [ -n "$lines" ] || { printf '\n  %sNo projects yet: cl new <name> ...%s\n\n' "$D" "$N"; return; }
+  while IFS=$'\t' read -r name prof own st; do
+    [ -n "$name" ] || continue
+    case "$name" in smoke-*) continue ;; esac
+    ct="$D"
+    case "$st" in session) ct="$G" ;; busy) ct="$U" ;; frozen*) ct="$E" ;; esac
+    printf '\n  %s%s%s  %s%s%s · %s%s%s' "$B" "$name" "$N" "$D" "$prof" "$N" "$ct" "$st" "$N"
+    if [ "$own" != - ]; then
+      since="$(cut -f3 "$STATE/owners/$name" 2>/dev/null || true)"
+      printf '  %sstarted by %s%s%s' "$D" "$own" "${since:+, $since}" "$N"
     fi
-    cmd_ls | awk 'NR > 1 { s = $3; for (i = 4; i <= NF; i++) s = s " " $i; print "P\t" $1 "\t" $2 "\t" s }'
-    if [ -f "$LAB/hub/STATUS.md" ]; then
-      awk -F'|' 'NF >= 7 {
-        for (i = 2; i <= 6; i++) { gsub(/^[ \t]+|[ \t]+$/, "", $i); gsub(/`/, "", $i) }
-        if ($2 == "Project" || $2 ~ /^-+$/) next
-        print "W\t" $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6
-      }' "$LAB/hub/STATUS.md"
-    fi
-    local f id
-    for f in "$STATE"/runs/*.prompt; do
+    printf '\n'
+    for f in "$STATE"/runs/"$name"-*.prompt; do
       [ -f "$f" ] || continue
       id="$(basename "$f" .prompt)"
-      [ -f "$STATE/runs/$id.exit" ] || printf 'R\t%s\t%s\n' "$(sed -E 's/-[0-9]{8}-[0-9]{6}$//' <<<"$id")" "$id"
+      [ -f "$STATE/runs/$id.exit" ] || printf '    %s▶ task running: %s%s\n' "$U" "$id" "$N"
     done
-  } | awk -F'\t' -v color="$1" -v now="$(date '+%a %d %b, %H:%M')" '
-    BEGIN {
-      if (color) { B = "\033[1m"; D = "\033[2m"; N = "\033[0m"; Y = "\033[33m"; G = "\033[32m"
-                   C = "\033[36m"; U = "\033[34m"; E = "\033[31m" }
-      icon["working"] = "▶"; label["working"] = "working";   tint["working"] = U
-      icon["question"] = "?"; label["question"] = "question"; tint["question"] = Y
-      icon["pushed"] = "↑";  label["pushed"] = "pushed";     tint["pushed"] = C
-      icon["pr"] = "⎇";      label["pr"] = "PR open";        tint["pr"] = G
-      icon["done"] = "✓";    label["done"] = "done";         tint["done"] = D
-      icon["blocked"] = "✗"; label["blocked"] = "blocked";   tint["blocked"] = E
-    }
-    $1 == "V" { vm_off = 1 }
-    $1 == "P" { order[++n] = $2; prof[$2] = $3; cstate[$2] = $4 }
-    $1 == "W" {
-      p = $2
-      if (!(p in prof)) { order[++n] = p; prof[p] = "-"; cstate[p] = "no folder" }
-      k = ++cnt[p]; work[p, k] = $3; st[p, k] = $4; ref[p, k] = $5; wait[p, k] = $6
-    }
-    $1 == "R" { runs[$2] = runs[$2] " " $3 }
-    END {
-      printf "\n  %scoilab%s %s· work in progress · %s%s\n", B, N, D, now, N
-      if (vm_off) printf "  %sThe VM is not running: limactl start coi%s\n", E, N
-      if (n == 0) printf "\n  %sNo projects yet: cl new <name> ...%s\n", D, N
-      for (i = 1; i <= n; i++) {
-        p = order[i]; c = cstate[p]; ct = D
-        if (c == "session") ct = G; else if (c == "busy") ct = U; else if (c ~ /^frozen/) ct = E
-        printf "\n  %s%s%s  %s%s%s · %s%s%s\n", B, p, N, D, prof[p], N, ct, c, N
-        if (p in runs) printf "    %s▶ task running:%s%s\n", U, runs[p], N
-        if (!cnt[p]) printf "    %sno work recorded%s\n", D, N
-        for (k = 1; k <= cnt[p]; k++) {
-          s = st[p, k]; ic = (s in icon) ? icon[s] : "·"; lb = (s in label) ? label[s] : s
-          printf "    %s%s %-10s%s %s\n", tint[s], ic, lb, N, work[p, k]
-          line = ref[p, k]
-          w = wait[p, k]
-          if (w != "" && w != "-") {
-            mine = (tolower(w) ~ /^(you|developer)/)
-            if (mine) total++
-            line = line (line == "" ? "" : "  ") (mine ? Y B : D) "→ waiting for " w N
-          }
-          if (line != "") printf "                 %s%s%s\n", D, line, N
-        }
-      }
-      if (total) printf "\n  %s%s%d waiting for you%s\n", Y, B, total, N
-      printf "\n"
-    }'
+    git_summary "$name" "$B" "$D" "$N" "$Y" "$G" "$C"
+  done <<<"$lines"
+  printf '\n'
 }
 
 cmd_status() {
@@ -333,7 +371,7 @@ cmd_status() {
   # JSON string: escape backslashes, quotes and tabs, join lines with \n.
   tab="$(printf '\t')"
   json="$(printf '%s\n' "$text" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e "s/$tab/\\\\t/g" | awk '{printf "%s\\n", $0}')"
-  printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"coilab status at session start (from hub/STATUS.md and coilab ls):\\n%s"}}\n' "$json" "$json"
+  printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"coilab status at session start (containers, owners and git state, read live):\\n%s"}}\n' "$json" "$json"
 }
 
 cmd_new() {
@@ -437,6 +475,7 @@ cmd_start() {
   esac
   remember_profile "$1"; ensure_image "$1"; reset_model_settings "$1"
   coi_in "$1" shell --background
+  record_owner "$1" session
   if $window && open_window "$1"; then
     echo "Started$(model_note), with a window attached to it. cl wait $1 shows when Claude is ready."
   else
@@ -571,6 +610,7 @@ cmd_stop() {
     busy) die "'$1' runs a task; stopping it would cut the task off." "Stop it anyway: limactl shell $VM -- coi container stop $(container "$1")" ;;
   esac
   vm coi container stop "$(container "$1")"
+  rm -f "$STATE/owners/$1"
 }
 
 # Smoke projects (projects/smoke-*) are throwaway workspaces for checking
@@ -584,7 +624,7 @@ cmd_smoke_clean() {
     if [ "$(state "$name")" != none ]; then
       vm coi shutdown "$(container "$name")" >/dev/null
     fi
-    rm -rf "${PROJECTS:?}/$name" "${STATE:?}/profiles/$name" "$STATE/runs/$name-"*
+    rm -rf "${PROJECTS:?}/$name" "${STATE:?}/profiles/$name" "$STATE/owners/$name" "$STATE/runs/$name-"*
     echo "Deleted $name."; n=$((n + 1))
   done
   [ "$n" -gt 0 ] || echo "No smoke projects."
@@ -604,6 +644,7 @@ cmd_task() {
   local id dir; id="$name-$(date +%Y%m%d-%H%M%S)"; dir="$STATE/runs"
   mkdir -p "$dir"
   printf '%s\n' "$prompt" > "$dir/$id.prompt"
+  record_owner "$name" task
   remember_profile "$name"; reset_model_settings "$name"
   local profile run build=no; profile="$(profile_of "$name")"; run="$(run_profile "$name")"
   [ -z "$MODEL$EFFORT" ] || model_note > "$dir/$id.model"

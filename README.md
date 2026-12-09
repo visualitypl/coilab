@@ -13,8 +13,9 @@ keys or cloud credentials.
 On top of that sits the **hub**: Claude Code on the Mac, in this folder. You
 tell it what you want in any project; it starts a worker session in that
 project's container (opened as a terminal tab you can watch and type into),
-hands it the brief, keeps a board of all work in progress and notes per
-project, and fetches screenshots of what the workers built.
+hands it the brief, shows a board of every project's state (read live from
+git, never kept on the side), and fetches screenshots of what the workers
+built.
 
 ```
 you ──► hub (Claude on the Mac, ~/coilab)
@@ -40,7 +41,9 @@ you ──► hub (Claude on the Mac, ~/coilab)
    you talk to the worker directly in that tab: answer its questions,
    review what it did, ask for more.
 4. **Back in the hub, ask "where do things stand?"** at any time (or run
-   `cl status`): it shows every piece of work and what is waiting for you.
+   `cl status`): every project's container, who started what runs in it,
+   and its git state: branch, commits not yet on origin, uncommitted files,
+   the last commits.
    Ask the hub for screenshots of the running app, and to push a branch or
    open a PR when the work is ready.
 
@@ -78,7 +81,7 @@ coi and Claude Code behaviors it relies on, as verified.
 ├── projects/        ← one folder per project (not in git), each its own container
 ├── bin/coilab       ← the hub's command, `cl` in your terminal
 ├── coi/, home/      ← what the VM and containers see (read-only)
-└── state/, hub/     ← coilab's task logs, the hub's notes (not in git)
+└── state/, hub/     ← coilab's task logs, the hub's prompts and screenshots (not in git)
 ```
 
 The VM sees only `coi/`, `home/` (both read-only) and `projects/`
@@ -176,7 +179,7 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | `bin/coilab` | The `coilab` command (`cl`): projects, sessions and tasks (see "Working with the hub") |
 | `mac/coilab.sh` | Loaded from `~/.zshrc`: `coilab` on PATH, the `cl` alias, and the `coi` command, which runs coi in the VM in the current folder |
 | `.claude/settings.json` | The hub's permissions (`coilab` without prompts, no access to `projects/`) and the hook that shows `cl status` when a hub starts |
-| `state/`, `hub/`, `projects/` | Not in git: coilab's profiles and task logs, the hub's notes, the projects |
+| `state/`, `hub/`, `projects/` | Not in git: coilab's profiles, owners and task logs; the hub's prompt templates and screenshots; the projects |
 | `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
@@ -421,15 +424,17 @@ session `/model` switches the model; the effort stays fixed until the
 next session.
 
 By default the hub uses sessions with a tab: it sends the first brief,
-and from then on you talk to the worker in its tab yourself; the hub only
-follows it to keep the status and notes current. Say "no window" or "as
-a task" when you want otherwise for a piece of work.
+and from then on you talk to the worker in its tab yourself. Say "no
+window" or "as a task" when you want otherwise for a piece of work.
 
-The hub keeps a list of everything it has started and where each piece of
-work stands in `hub/STATUS.md` (and details per project in
-`hub/<project>.md`). You see it as a board, with each project's state, when
-you start a hub; `cl status` prints it at any time, and `cl status --watch`
-in a spare terminal window keeps it on screen, redrawn every 5 seconds.
+The hub keeps no notes on projects: a project's state is its git (branch,
+commit titles, what is uncommitted or not on origin) and what the project
+documents itself, so it stays right however you work on it, through the
+hub, in a worker's tab or by hand. `cl status` reads it live, with each
+project's container and who started what runs in it (`this hub`, `another
+hub`, or `you`; several hubs can run at once, one per terminal window). You
+see it when you start a hub; `cl status --watch` in a spare terminal window
+keeps it on screen, redrawn every 5 seconds.
 
 **Screenshots.** Every container has a headless Chromium and
 `coi-screenshot <url or /path> [<file.png>]`, so a worker can look at the
