@@ -1,13 +1,55 @@
 # coilab
 
-A lab for running all your work through Claude Code on a Mac. Every project
-gets its own isolated container, made with
-[Coi (Code on Incus)](https://github.com/coipond/coi):
-Lima VM → Incus → one system container per project. There Claude runs with
-full autonomy, without asking about every `grep` or `cd`, but it sees only
-that project's folder. On the Mac, Claude in `~/coilab` is the **hub**: you
-talk to it, and it starts the project sessions, hands them work and brings
-back the results with the `coilab` command (`cl` in your terminal).
+**Claude Code with full autonomy, one sandbox per project, on your own Mac.**
+
+coilab is how we at [Visuality](https://www.visuality.pl) run Claude Code
+locally. It is a thin layer over [coi (Code on Incus)](https://github.com/coipond/coi):
+a Lima VM on the Mac runs Incus, and every project gets its own persistent
+system container. Inside it Claude runs in bypass mode, without asking about
+every `grep`, `bundle install` or test run, yet it sees only that project's
+folder: not your home directory, not your other clients' code, not your SSH
+keys or cloud credentials.
+
+On top of that sits the **hub**: Claude Code on the Mac, in this folder. You
+tell it what you want in any project; it starts a worker session in that
+project's container (opened as a terminal tab you can watch and type into),
+hands it the brief, keeps a board of all work in progress and notes per
+project, and fetches screenshots of what the workers built.
+
+```
+you ──► hub (Claude on the Mac, ~/coilab)
+          │  coilab start / send / wait / log / shot
+          ▼
+        Lima VM ──► Incus ──► container "shop"    (Claude, bypass mode, /workspace = projects/shop)
+                          ├─► container "budget"  (…)
+                          └─► container "…"
+```
+
+## Why
+
+- **Autonomy without the blast radius.** A project's agent can install
+  packages, run servers, migrate its database and break its own container;
+  it can't read another project, the Mac's files or your keys.
+- **One persistent environment per project.** Gems, node modules and the
+  database stay between sessions; stacks (`rails`, `node`, `python`,
+  `rust`, or `base` for projects with no code) are images built once.
+- **GitHub on your terms.** Either containers have no key at all and you
+  push from the Mac, or they get a separate GitHub account invited only to
+  the repos you choose, with every fetch and push approved by you in
+  1Password (Touch ID). See [GitHub access](#github-access).
+- **Many projects at once.** Several hubs can run side by side; `cl
+  status` shows what every worker is doing and what is waiting for you.
+
+## Status
+
+This is the setup we use every day, published as is. It assumes an Apple
+Silicon Mac, a Claude Pro/Max plan and, for GitHub access from containers,
+1Password. It pins a coi version (`COI_VERSION` in `setup.sh`) and is
+tested against that one. `CLAUDE.md` is written for Claude, but it is plain
+operating notes you can follow yourself; `docs/how-it-works.md` records the
+coi and Claude Code behaviors it relies on, as verified.
+
+## At a glance
 
 ```
 ~/coilab/            ← this repo; run `claude` here for the hub
@@ -42,7 +84,7 @@ signed in as you, and Claude Code (to create the token).
 
 ```bash
 xcode-select --install                         # only if git is missing; then wait for it
-git clone <this repo> ~/coilab                 # this exact path: lima.yaml mounts it
+git clone git@github.com:visualitypl/coilab.git ~/coilab   # this exact path: lima.yaml mounts it
 cd ~/coilab
 ./setup.sh
 ```
@@ -462,3 +504,8 @@ their old image until `coi shutdown <container>`.
   available).
 - Never `nohup` a dev server; without a TTY watchers exit (the context files
   tell Claude to use a tmux window).
+
+## License
+
+MIT, see [LICENSE](LICENSE). coi, Lima, Incus and Claude Code are separate
+projects under their own licenses.
