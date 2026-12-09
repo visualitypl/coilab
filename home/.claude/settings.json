@@ -3,13 +3,14 @@
   "autoCompactEnabled": false,
   "enabledPlugins": {
     "ruby-lsp@claude-plugins-official": true,
-    "rpi@claude-ruby-marketplace": true
+    "rpi-v2@visuality": true
   },
   "extraKnownMarketplaces": {
-    "claude-ruby-marketplace": {
+    "visuality": {
       "source": {
         "source": "github",
-        "repo": "hoblin/claude-ruby-marketplace"
+        "repo": "visualitypl/visuality-marketplace",
+        "ref": "v1.2.0"
       }
     }
   },

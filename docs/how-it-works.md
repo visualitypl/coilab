@@ -124,6 +124,15 @@ one unprivileged system container per project (systemd, own services).
   refuses local commits on a protected branch, so it only gets a push from
   another branch through (`git push --no-verify origin HEAD:main`). Only
   GitHub-side protection is a real backstop.
+- **Plugins from `home/.claude/settings.json`** (verified 2026-12-10, Claude
+  Code 2.1.341): an interactive session installs `extraKnownMarketplaces` and
+  `enabledPlugins` in the background, after it starts. In a fresh container
+  that took about 2.5 minutes; until then the plugin's skills are missing
+  from the session, and `claude plugin list` doesn't show them. A headless
+  `claude -p` (`coi run --prompt`, `coilab task`) installed nothing, so a
+  task in a container that never had a session has no marketplace plugins.
+  A github marketplace `source` takes `"ref"` (branch, tag or full commit);
+  `rpi-v2@visuality` is pinned to a release tag of visualitypl/visuality-marketplace.
 - **Not present**: the Mac's auto-memory, personal skills, plugins beyond the
   ones in `home/.claude/settings.json`, MCP servers, claude.ai connectors
   (`disableClaudeAiConnectors`), statusline, Remote Control. Anthropic's

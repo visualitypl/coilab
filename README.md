@@ -157,8 +157,10 @@ Before the first run, look at what you may want to change:
   and effort (`medium`, fixed for the session), the protected branches and
   the secret masks.
 - `home/.claude/settings.json`: Claude Code settings coi has no option for,
-  for every container: dark theme, auto-compact off and two Ruby plugins
-  (`ruby-lsp`, `rpi`). Change them to your own taste.
+  for every container: dark theme, auto-compact off, `ruby-lsp`, and
+  `rpi-v2` from Visuality's plugin marketplace (research, plan, implement;
+  a port of hoblin's rpi 2.1.0), pinned to a release tag. Change them to
+  your own taste.
 - `lima.yaml`: the VM (`setup.sh` sizes CPU and memory from the Mac and
   asks for the disk).
 
