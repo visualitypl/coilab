@@ -25,6 +25,28 @@ you ──► hub (Claude on the Mac, ~/coilab)
                           └─► container "…"
 ```
 
+## Quick start
+
+1. **Install once** (Apple Silicon Mac, Claude Pro/Max plan): clone this
+   repo to `~/coilab` and run `./setup.sh` in a terminal. It installs and
+   asks for everything it needs; it takes about 20 minutes. Details in
+   [Setup](#setup).
+2. **Every day, open a terminal and run `cd ~/coilab && claude`.** That is
+   the hub. Talk to it in plain language, e.g. *"set up
+   git@github.com:acme/shop.git and get it running on branch
+   feature/checkout"* or *"in shop, fix the failing login test"*.
+3. **The hub opens a new tab with the project's worker** (a Claude inside
+   that project's container) and gives it the first brief. From then on
+   you talk to the worker directly in that tab: answer its questions,
+   review what it did, ask for more.
+4. **Back in the hub, ask "where do things stand?"** at any time (or run
+   `cl status`): it shows every piece of work and what is waiting for you.
+   Ask the hub for screenshots of the running app, and to push a branch or
+   open a PR when the work is ready.
+
+You never need to enter the VM or a container yourself; `cl help` lists the
+commands if you want to drive things by hand.
+
 ## Why
 
 - **Autonomy without the blast radius.** A project's agent can install
