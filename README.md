@@ -477,6 +477,15 @@ container (masks hide files, not git history: a secret ever committed is
 readable there). A project's profile picks its image when its container is
 first created; see "Gotchas".
 
+A project's own secrets (an API key its `.env` would hold, which the masks
+hide from the container) go in `home/secrets/<project>.env` on the Mac, as
+`NAME=value` lines; the folder is not in git and never reaches a container
+as a file. Each variable also needs a line in `[defaults.env_commands]` in
+`coi/config.toml` that reads it from there (see `SHOP_API_KEY`);
+every container then gets the variable, empty where the project has no
+value, so give it a project-specific name. It is set when a session or
+task starts: restart a running session to pick up a change.
+
 `coi` on the Mac is a shell function (`mac/coilab.sh`, loaded from `~/.zshrc`
 by `setup.sh`; in bash, add `. ~/coilab/mac/coilab.sh` to `~/.bashrc`). It
 runs `limactl shell --workdir "$PWD" coi -- coi …`: coi in the VM, in the

@@ -15,6 +15,15 @@ profile = "base"             # bare `coi shell`; stacks: --profile rails|node|ru
 [defaults.env_commands]
 CLAUDE_CODE_OAUTH_TOKEN = 'grep -m1 "[^[:space:]]" "$(dirname "$COI_CONFIG")/../home/.claude-oauth-token"'   # missing or blank file: no match, launch aborts
 
+# Per-project secrets: home/secrets/<project>.env on the Mac (not in git,
+# read-only in the VM, never seeded into a container as a file), plain
+# NAME=value lines. coi runs these commands in the VM with the project's
+# folder as the working directory, so each one reads the file named after
+# the project; a project without the file or the line gets an empty value.
+# One line per variable; prefixed names keep them from meaning anything to
+# other projects.
+SHOP_API_KEY = 'f="$(dirname "$COI_CONFIG")/../home/secrets/$(basename "$(pwd)").env"; [ -f "$f" ] && sed -n "s/^SHOP_API_KEY=//p" "$f" | tail -n1 | tr -d \"\\r || true'
+
 # Claude's model and effort, set by coi (ANTHROPIC_MODEL and
 # CLAUDE_CODE_EFFORT_LEVEL in ~/.claude/settings.json). The effort level is
 # locked for the session; /model still switches the model.

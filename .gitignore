@@ -6,3 +6,6 @@ home/.claude-oauth-token
 /projects/
 /state/
 /hub/
+
+# Per-project secrets read by env_commands in coi/config.toml
+home/secrets/

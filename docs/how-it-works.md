@@ -85,7 +85,11 @@ one unprivileged system container per project (systemd, own services).
 - `[defaults.env_commands]` (`internal/cli/env_commands.go`, used by both
   `coi shell` and `coi run` via `buildContainerEnv`): each command runs with
   `sh -c` in the VM at session start, and its trimmed stdout becomes an env
-  var. A failing command aborts the launch. Trusted config only.
+  var. A failing command aborts the launch. Trusted config only. The
+  command inherits coi's working directory, which `coilab` and the `coi`
+  function set to the project's folder, so `basename "$(pwd)"` is the
+  project name: per-project secrets in `home/secrets/<project>.env` rely on
+  it (verified 2026-12-10).
 
 ## Isolation between projects (verified 2026-09-29)
 
