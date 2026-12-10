@@ -104,6 +104,7 @@ terminal (an alias; in your Bash tool use `coilab`).
 | Command | What it does |
 |---|---|
 | `coilab status [--watch]` | the board: every project's container, owner and git state, read live |
+| `coilab private <name> [on\|off]` | the board stops (or resumes) showing the project's commit titles |
 | `coilab ls` | projects with profile, owner (who started what runs: `this hub`, `another hub`, `you`, `-`) and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
 | `coilab start <name> [--model <m>] [--effort <e>] [--no-window]` | interactive session in the background; opens it on the Mac, attached (iTerm2: a new tab in the current window; Terminal: a new window), where the developer watches and talks to the worker |
@@ -173,7 +174,7 @@ container, gems and DB), so ask first.
 | `home/` | same path, read-only | `.claude/settings.json` + `.claude.json`, copied into each container at session start; `.claude-oauth-token`, read by `env_commands` in `coi/config.toml` |
 | `projects/` | same path, rw | workspaces, mounted as `/workspace`; not in git |
 | `bin/coilab` | — | the hub's command (above) |
-| `state/` | — | `coilab`'s data: `profiles/<project>`, `owners/<project>` (who started its session or task), `runs/<id>.{prompt,out,log,exit}`; not in git |
+| `state/` | — | `coilab`'s data: `profiles/<project>`, `private/<project>` (marker), `owners/<project>` (who started its session or task), `runs/<id>.{prompt,out,log,exit}`; not in git |
 | `hub/` | — | the hub's prompt templates and fetched screenshots; not in git |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
 | `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` |

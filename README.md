@@ -434,7 +434,10 @@ hub, in a worker's tab or by hand. `cl status` reads it live, with each
 project's container and who started what runs in it (`this hub`, `another
 hub`, or `you`; several hubs can run at once, one per terminal window). You
 see it when you start a hub; `cl status --watch` in a spare terminal window
-keeps it on screen, redrawn every 5 seconds.
+keeps it on screen, redrawn every 5 seconds. Commit titles can give away
+what a project holds (a personal budget, say), and the board lands in the
+hub's transcript: `cl private <name>` hides that project's commit titles
+from it (`cl private <name> off` shows them again).
 
 **Screenshots.** Every container has a headless Chromium and
 `coi-screenshot <url or /path> [<file.png>]`, so a worker can look at the

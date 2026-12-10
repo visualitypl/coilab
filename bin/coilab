@@ -29,6 +29,8 @@ Projects:
                                       ahead/behind, uncommitted files, last commits);
                                       --watch keeps it open
   cl ls                               projects, their profile, state and owner
+  cl private <name> [on|off]          the board hides (or shows again) the project's
+                                      commit titles
   cl new <name> [<git-url>] [--profile <p>]
                                       clone (or create, or adopt an existing folder)
                                       ~/coilab/projects/<name>. The profile comes from
@@ -292,6 +294,18 @@ cmd_ls() {
 # projects): its container, who started what runs in it, and its git state
 # on the Mac (branch, commits not on its upstream, uncommitted files, the last
 # commits). `--watch` redraws it every few seconds; `--hook` prints it as a
+# A private project's board shows no commit titles: they can say what the
+# project holds, and the board reaches the hub's transcript.
+is_private() { [ -e "$STATE/private/$1" ]; }
+cmd_private() {   # $1 project, $2 on|off (default on)
+  need_project "$1"
+  case "${2:-on}" in
+    on) mkdir -p "$STATE/private"; : > "$STATE/private/$1"; echo "$1: private (the board hides its commit titles)" ;;
+    off) rm -f "$STATE/private/$1"; echo "$1: not private" ;;
+    *) die "usage: cl private <name> [on|off]" ;;
+  esac
+}
+
 # Claude Code SessionStart hook result: shown to the developer when a hub
 # starts (systemMessage) and given to the hub (additionalContext).
 git_summary() {   # $1 project, $2..: colors B D N Y G C
@@ -317,7 +331,11 @@ git_summary() {   # $1 project, $2..: colors B D N Y G C
   dirty="$(hostgit "$name" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
   [ "$dirty" = 0 ] || line="$line  ${Y}$dirty uncommitted$N"
   printf '%s\n' "$line"
-  hostgit "$name" log -3 --format="      $D%h$N %<(90,trunc)%s $D(%cr)$N" 2>/dev/null || true
+  if is_private "$name"; then
+    printf '      %sprivate: commit titles hidden (cl private %s off)%s\n' "$D" "$name" "$N"
+  else
+    hostgit "$name" log -3 --format="      $D%h$N %<(90,trunc)%s $D(%cr)$N" 2>/dev/null || true
+  fi
 }
 
 status_board() {   # $1: 1 = colors
@@ -788,6 +806,8 @@ case "$cmd" in
     [ $# -eq 1 ] || die "usage: cl fetch <name>"; cmd_fetch "$1" ;;
   push)
     [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl push <name> [<branch>]"; cmd_push "$@" ;;
+  private)
+    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl private <name> [on|off]"; cmd_private "$@" ;;
   runs) cmd_runs "${1:-}" ;;
   result) cmd_result "${1:-}" ;;
   *) usage >&2; exit 2 ;;
