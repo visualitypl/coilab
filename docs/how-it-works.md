@@ -160,6 +160,18 @@ one unprivileged system container per project (systemd, own services).
   doesn't work: coi then takes slot 1 as occupied and creates slot 2.
   Checked on one container in a row: sonnet/high, default (opus/medium),
   fable/max sessions, a fable/low task and a default task.
+  The same pass brings the container's `settings.json` up to date with
+  `home/.claude/settings.json` (`internal/session/setup_phase_tooling.go`
+  never re-seeds it on reuse, so a container kept the plugins of its first
+  run: hoblin's `rpi` instead of `rpi-v2`): `enabledPlugins` and
+  `extraKnownMarketplaces` are taken whole from `home/`, everything else is
+  merged over the container's copy (`jq '*'`), which keeps the keys coi
+  merged in at the first seed. Claude installs a newly listed plugin in the
+  background at session start, and a session asked to run its command
+  picks it up then (verified 2026-12-11: `rpi-v2` in a reused container).
+  A message `coilab send` pastes reaches Claude as pasted text, so a slash
+  command at its start isn't run as a command; the worker loads the skill
+  itself when the plugin is installed.
 
 - **Monitoring**: the default 50 MB threshold froze the container during
   `mise install ruby`. The write detector counts container-wide cgroup IO and

@@ -219,23 +219,33 @@ run_profile() {
       'mkdir -p "$HOME/.coi/profiles/$1" && cat > "$HOME/.coi/profiles/$1/config.toml"' _ "$gen"
   echo "$gen"
 }
-# coi writes model and effort into Claude's settings.json only when it seeds
-# a new container; on reuse it updates just the container's environment
-# (ANTHROPIC_MODEL, CLAUDE_CODE_EFFORT_LEVEL), which the stale settings.json
-# env overrides. So before a stopped container is reused, coilab drops those
-# keys from its files (incus file works on a stopped container; starting it
-# first would make coi take it as busy and use another slot), leaving the
-# choice to the environment coi sets on every launch.
-reset_model_settings() {
+# coi seeds Claude's settings.json only into a new container; on reuse
+# ("Reusing existing claude config") it keeps the container's copy and
+# updates just its environment (ANTHROPIC_MODEL, CLAUDE_CODE_EFFORT_LEVEL),
+# which the stale settings.json env overrides. So before a stopped container
+# is reused (incus file works on a stopped container; starting it first
+# would make coi take it as busy and use another slot), coilab:
+# - drops the model and effort keys from its files, leaving the choice to
+#   the environment coi sets on every launch;
+# - brings its settings.json up to date with home/.claude/settings.json:
+#   the plugin list and marketplaces are taken whole from home/ (so a
+#   plugin removed there goes), the rest is merged over the container's
+#   copy, which keeps the keys coi merged in at the first seed (bypass mode).
+refresh_claude_settings() {
   [ "$(state "$1")" = stopped ] || return 0
   limactl shell --workdir / "$VM" -- bash -c '
-    set -e; c="$1"; d="$(mktemp -d)"; trap "rm -rf \"\$d\"" EXIT
+    set -e; c="$1"; home="$2"; d="$(mktemp -d)"; trap "rm -rf \"\$d\"" EXIT
     for f in /home/code/.claude/settings.json /home/code/.claude.json; do
       incus file pull "$c$f" "$d/in" 2>/dev/null || continue
+      if [ "$f" = /home/code/.claude/settings.json ] && [ -f "$home" ]; then
+        jq --slurpfile h "$home" "del(.enabledPlugins, .extraKnownMarketplaces) * \$h[0]" "$d/in" > "$d/merged"
+        mv "$d/merged" "$d/in"
+      fi
       jq "del(.effortLevel) | if (.env | type) == \"object\" then .env |= del(.ANTHROPIC_MODEL, .CLAUDE_CODE_EFFORT_LEVEL) else . end" \
         "$d/in" > "$d/out"
       incus file push --uid 1000 --gid 1000 --mode 0600 "$d/out" "$c$f"
-    done' _ "$(container "$1")" </dev/null || die "couldn't reset the model settings in $(container "$1")."
+    done' _ "$(container "$1")" "$LAB/home/.claude/settings.json" </dev/null ||
+    die "couldn't refresh the Claude settings in $(container "$1")."
 }
 model_note() {  # " (model ..., effort ...)" when --model/--effort were given
   [ -z "$MODEL$EFFORT" ] || printf ' (model %s, effort %s)' "${MODEL:-default}" "${EFFORT:-default}"
@@ -506,7 +516,7 @@ cmd_start() {
     busy) die "'$1' is busy (a task, or a session still starting); see cl runs $1." ;;
     frozen) die "'$1' is frozen by coi's security monitor: limactl shell $VM -- coi list" ;;
   esac
-  remember_profile "$1"; ensure_image "$1"; reset_model_settings "$1"
+  remember_profile "$1"; ensure_image "$1"; refresh_claude_settings "$1"
   coi_in "$1" shell --background
   record_owner "$1" session
   if $window && open_window "$1"; then
@@ -678,7 +688,7 @@ cmd_task() {
   mkdir -p "$dir"
   printf '%s\n' "$prompt" > "$dir/$id.prompt"
   record_owner "$name" task
-  remember_profile "$name"; reset_model_settings "$name"; git_excludes "$name"
+  remember_profile "$name"; refresh_claude_settings "$name"; git_excludes "$name"
   local profile run build=no; profile="$(profile_of "$name")"; run="$(run_profile "$name")"
   [ -z "$MODEL$EFFORT" ] || model_note > "$dir/$id.model"
   if image_missing "$profile"; then
