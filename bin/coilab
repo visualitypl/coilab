@@ -174,10 +174,26 @@ need_session() {
 read_text() {   # args, or stdin for "-"
   if [ "$*" = "-" ]; then cat; else printf '%s' "$*"; fi
 }
+# Paths every project keeps out of git, through its .git/info/exclude (the
+# repository's own .gitignore is the project's business): coi's .codex/
+# placeholder, and thoughts/, the local working notes of the rpi plugin
+# (research, plans), which stay on the machine. Run on new and on every
+# launch, so existing projects get a later addition too. Untracked files
+# only: a file already committed stays tracked until the project removes it.
+GIT_EXCLUDES=".codex/ thoughts/"
+git_excludes() {
+  local ws x; ws="$(workspace "$1")"
+  [ -d "$ws/.git/info" ] || return 0
+  for x in $GIT_EXCLUDES; do
+    grep -qsx "$x" "$ws/.git/info/exclude" || printf '%s\n' "$x" >> "$ws/.git/info/exclude"
+  done
+}
+
 coi_in() {      # coi in the project's folder (its workspace), with its profile
   local name="$1"; shift
   local sub="$1"; shift
   local p; p="$(run_profile "$name")"
+  git_excludes "$name"
   limactl shell --workdir "$(workspace "$name")" "$VM" -- coi "$sub" --profile "$p" --slot 1 "$@"
 }
 check_model_effort() {
@@ -422,9 +438,8 @@ cmd_new() {
     git -C "$ws" init -q
     echo "Created $ws (an empty git repository)."
   fi
+  git_excludes "$name"
   if [ -d "$ws/.git" ]; then
-    # coi leaves a .codex/ placeholder in the workspace; keep it out of git.
-    grep -qsx '.codex/' "$ws/.git/info/exclude" || echo '.codex/' >> "$ws/.git/info/exclude"
     # Masked files are empty in the container; keep git from committing that.
     git -C "$ws" ls-files -- '.kamal/secrets*' | while IFS= read -r f; do
       git -C "$ws" update-index --skip-worktree -- "$f"
@@ -663,7 +678,7 @@ cmd_task() {
   mkdir -p "$dir"
   printf '%s\n' "$prompt" > "$dir/$id.prompt"
   record_owner "$name" task
-  remember_profile "$name"; reset_model_settings "$name"
+  remember_profile "$name"; reset_model_settings "$name"; git_excludes "$name"
   local profile run build=no; profile="$(profile_of "$name")"; run="$(run_profile "$name")"
   [ -z "$MODEL$EFFORT" ] || model_note > "$dir/$id.model"
   if image_missing "$profile"; then

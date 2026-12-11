@@ -471,7 +471,10 @@ work on one codebase, clone it twice under different names.
 without `cl new` gets the same treatment at its first start. When the
 profile's image isn't in the VM yet, `cl shell`, `cl start` and `cl task`
 build it first. `cl new` also
-does the clone chores: it keeps coi's `.codex/` placeholder out of git and
+does the clone chores: it keeps coi's `.codex/` placeholder and `thoughts/`
+(the rpi plugin's local research and plans, which never go into git) out of
+git through `.git/info/exclude`, again at every `shell`, `start` and `task`
+(a file already committed stays tracked until the project removes it), and
 marks `.kamal/secrets*` skip-worktree, since masked files are empty in the
 container (masks hide files, not git history: a secret ever committed is
 readable there). A project's profile picks its image when its container is
