@@ -483,11 +483,12 @@ first created; see "Gotchas".
 A project's own secrets (an API key its `.env` would hold, which the masks
 hide from the container) go in `home/secrets/<project>.env` on the Mac, as
 `NAME=value` lines; the folder is not in git and never reaches a container
-as a file. Each variable also needs a line in `[defaults.env_commands]` in
-`coi/config.toml` that reads it from there (see `SHOP_API_KEY`);
-every container then gets the variable, empty where the project has no
-value, so give it a project-specific name. It is set when a session or
-task starts: restart a running session to pick up a change.
+as a file, e.g. `home/secrets/shop.env` with `STRIPE_API_KEY=...`. That is
+all: `cl start` and `cl task` give each variable in the file to that
+project's container only, as an environment variable. `coilab` reads only
+the names; each value is read from the file in the VM when the session or
+task starts, so restart a running session to pick up a change. Plain
+`coi shell` and `coi run` don't add them.
 
 `coi` on the Mac is a shell function (`mac/coilab.sh`, loaded from `~/.zshrc`
 by `setup.sh`; in bash, add `. ~/coilab/mac/coilab.sh` to `~/.bashrc`). It

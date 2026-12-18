@@ -89,7 +89,11 @@ one unprivileged system container per project (systemd, own services).
   command inherits coi's working directory, which `coilab` and the `coi`
   function set to the project's folder, so `basename "$(pwd)"` is the
   project name: per-project secrets in `home/secrets/<project>.env` rely on
-  it (verified 2026-12-10).
+  it (verified 2026-12-10). Those entries aren't in `coi/config.toml`:
+  `coilab` writes them into the profile it generates in `~/.coi/profiles`
+  (`run_profile`), one per name in the file; a profile's `env_commands`
+  merge over `[defaults.env_commands]` (`internal/config/merge.go`), and
+  `~/.coi` is a trusted profile directory (`isTrustedProfileDir`).
 
 ## Isolation between projects (verified 2026-09-29)
 
