@@ -42,8 +42,8 @@ Anything that breaks what this setup promises (README, `docs/how-it-works.md`):
   are [coi](https://github.com/coipond/coi)'s. If the problem reproduces
   with coi alone, report it there; if you aren't sure, report it here and
   we'll pass it on.
-- Claude Code itself: see
-  [Anthropic's security page](https://www.anthropic.com/security).
+- Claude Code itself: see its
+  [security policy](https://github.com/anthropics/claude-code/security/policy).
 - Known limits are listed in `docs/how-it-works.md` and
   `docs/upstream-questions.md`. A new way to use one of them is still worth
   a report.
