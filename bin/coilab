@@ -768,7 +768,8 @@ cmd_push() {
   git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "'$branch' isn't a branch name."
   hostgit "$name" rev-parse --verify --quiet "refs/heads/$branch" >/dev/null ||
     die "'$name' has no branch '$branch'."
-  default="$(hostgit "$name" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')"
+  # An empty or never-fetched remote has no origin/HEAD: no default branch yet.
+  default="$(hostgit "$name" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || true)"
   if [ "$branch" = "$default" ] || protected_branches | grep -qx -- "$branch"; then
     die "'$branch' is a protected branch; cl push sends feature branches only." \
         "Push it yourself, in your own terminal, if you mean to."
