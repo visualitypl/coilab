@@ -404,7 +404,7 @@ Two ways to hand out work:
   `log` (`read` shows the screen, `log` the full text of the last turns). An
   interactive Claude in the container's tmux, for planning and anything
   with questions. `start` opens it attached on your screen (in iTerm2 a
-  new tab of the current window, in Terminal a new window; `--no-window`
+  new tab of the window the hub runs in, even when another window is in front, in Terminal a new window; `--no-window`
   or `COILAB_WINDOW=0` turns that off): you see what the hub and the
   worker say, can type yourself, and see what git is doing when 1Password
   asks for the GitHub key. The first time, macOS asks whether your

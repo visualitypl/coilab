@@ -494,8 +494,10 @@ cmd_shell() {
   coi_in "$1" shell
 }
 
-# Opens the project's session on the Mac, in a new tab of the current iTerm2
-# window (a new window when it has none, or in Terminal), so
+# Opens the project's session on the Mac, in a new tab of the iTerm2 window
+# coilab runs in (found by ITERM_SESSION_ID, so a hub's workers open next to
+# it even when another window is in front; the front window when that tab is
+# gone, a new window when there is none; Terminal: a new window), so
 # the developer can watch the worker and type into it. The same tmux session
 # as the hub's send/read: closing the window (or Ctrl-b d) only detaches.
 open_window() {
@@ -509,14 +511,24 @@ open_window() {
       osascript >/dev/null 2>&1 </dev/null \
         -e 'on run argv' \
         -e 'tell application "iTerm2"' \
-        -e 'if (count of windows) = 0 then' \
+        -e 'set w to missing value' \
+        -e 'repeat with aw in windows' \
+        -e 'repeat with atab in tabs of aw' \
+        -e 'repeat with s in sessions of atab' \
+        -e 'if unique id of s is (item 2 of argv) then set w to id of aw' \
+        -e 'end repeat' \
+        -e 'end repeat' \
+        -e 'end repeat' \
+        -e 'if w is not missing value then' \
+        -e 'tell window id w to set t to (create tab with default profile)' \
+        -e 'else if (count of windows) = 0 then' \
         -e 'set t to current tab of (create window with default profile)' \
         -e 'else' \
         -e 'tell current window to set t to (create tab with default profile)' \
         -e 'end if' \
         -e 'tell current session of t to write text (item 1 of argv)' \
         -e 'end tell' \
-        -e 'end run' "$cmd" ;;
+        -e 'end run' "$cmd" "${ITERM_SESSION_ID#*:}" ;;
     Apple_Terminal)
       osascript >/dev/null 2>&1 </dev/null \
         -e 'on run argv' \

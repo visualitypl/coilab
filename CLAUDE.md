@@ -36,7 +36,7 @@ reported to coi upstream.
   `prompts/` (the developer's prompt templates) and `shots/`. `state/`
   belongs to `coilab`; read it, don't edit it.
 - **Work runs in a session the developer can see, by default.** `coilab
-  start` (always with its window: in iTerm2 a new tab of the current
+  start` (always with its window: in iTerm2 a new tab of the hub's own
   window) and `coilab send` with the first brief. From then on **the
   developer talks to the worker in that tab**, not through you: don't
   relay, don't send follow-ups, don't answer the worker's questions. Stay
@@ -107,7 +107,7 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab private <name> [on\|off]` | the board stops (or resumes) showing the project's commit titles |
 | `coilab ls` | projects with profile, owner (who started what runs: `this hub`, `another hub`, `you`, `-`) and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
-| `coilab start <name> [--model <m>] [--effort <e>] [--no-window]` | interactive session in the background; opens it on the Mac, attached (iTerm2: a new tab in the current window; Terminal: a new window), where the developer watches and talks to the worker |
+| `coilab start <name> [--model <m>] [--effort <e>] [--no-window]` | interactive session in the background; opens it on the Mac, attached (iTerm2: a new tab in the window coilab runs in, i.e. the hub's, even when another window is in front; Terminal: a new window), where the developer watches and talks to the worker |
 | `coilab window <name>` | open another tab/window attached to a running session (the developer closed theirs and the worker has a question for them, or is about to push) |
 | `coilab send <name> <text>` / `-` (stdin) | type a message into the session and press Enter |
 | `coilab wait <name> [<s>]` | wait until the worker is idle, print its screen |
