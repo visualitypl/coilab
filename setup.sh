@@ -17,7 +17,7 @@
 # The README lists the same steps for doing them by hand.
 set -euo pipefail
 
-COI_VERSION="v0.18.0"
+COI_VERSION="v0.20.0"
 COI_REPO="coipond/coi"   # moved from mensfeld/code-on-incus in v0.14.0
 ALL_STACKS=(rails node rust python)
 # Containers live in one storage pool in the VM; the VM's disk is the pool

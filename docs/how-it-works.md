@@ -4,15 +4,29 @@ Verified against coi v0.13.0 (source + experiments, 2026-09-29 – 2026-10-04)
 and rechecked in the v0.16.0 source (2026-11-09). Code references are paths
 in https://github.com/coipond/coi (formerly mensfeld/code-on-incus) at v0.16.0.
 
-**Upgrade to v0.18.0 (2026-12-07): not yet verified at runtime.** Checked in
-the source only: every key in `coi/config.toml` and the profiles still exists
-(0.18 refuses unknown keys). Changes to recheck on the next VM: images build on
-Ubuntu 26.04 (MongoDB's apt repo has `resolute`), I/O alerts count workspace
-I/O where possible (the raised `[monitoring]` thresholds may no longer be
-needed), restricted mode blocks host services (upstream question 12), writes
-to `~/.bashrc`/`~/.profile` pause the session. `coi tmux send|capture|list`,
-`coi shell --background` and `coi attach` are the hooks a host-side
-orchestrator can use.
+**Upgrade to v0.20.0 (2026-12-26)**, from v0.18.0. Checked at runtime in a
+smoke container:
+- Host tool configs are read-only when present (#1200; the full list is
+  `protected_paths` in coi's `default_config.toml`), `.tool-versions` among
+  them. Git can't replace such a file: `git checkout` of a branch with other
+  versions "succeeds", keeps the old file and shows it as modified, so a
+  `git commit -a` reverts the versions. `coi/config.toml` makes
+  `.tool-versions` writable (`[security] writable_paths`); `mise.toml`, the
+  lefthook/pre-commit configs and `.mcp.json` stay read-only, since they can
+  run commands (also on the Mac). A branch that changes one of those has the
+  same checkout problem; change them on the Mac. A container picks up the
+  setting at its next start.
+- `coi health` reports "Restricted mode broken: external internet not
+  accessible": its probe container can't reach `https://api.anthropic.com`
+  within 5 s. A smoke container in restricted mode reaches it, github.com
+  and rubygems.org; treat it as a false alarm unless a session fails too.
+- The installer, run as an upgrade in the Lima VM, created an unused
+  `btrfs-pool` (sparse, 135 GiB) and failed to switch the default profile to
+  it ("At least one instance relies on this profile's root disk device"):
+  the containers stay on `zfs-pool`.
+- A critical monitor match pauses a persistent container instead of
+  deleting it (#1222); default CPU (50%, a weight), memory (80%, soft) and
+  process (10000) limits apply to every container (#1224).
 
 ## Layers
 
@@ -343,7 +357,10 @@ one unprivileged system container per project (systemd, own services).
   `zfs-pool` (50 GiB, a few MB used); switching the default profile to it
   failed because containers use `btrfs-pool`. It's left in place: the
   installer would recreate it, and with it present it reports "already
-  configured". A fresh VM gets `zfs-pool` as its pool.
+  configured". A fresh VM got `zfs-pool` as its pool up to v0.19; since
+  v0.20 the installer makes `btrfs-pool` in a Lima VM (ZFS's cache takes
+  the VM's memory). This VM: containers on `zfs-pool`, an unused
+  `btrfs-pool` next to it.
 - coi's Sigma rules cache (`~/.coi/sigma`) can diverge from upstream, and
   `coi update patterns` (fast-forward only) then fails with "Not possible to
   fast-forward". Fixed by `git -C ~/.coi/sigma reset --hard origin/master`.

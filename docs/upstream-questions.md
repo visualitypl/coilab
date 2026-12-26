@@ -28,7 +28,8 @@ belongs to the coi author.
    filter planned? *Here: a minimal `home/.claude.json`.*
 5. **`restricted` means full internet access.** Exfiltration of the
    workspace or token is possible; monitoring catches patterns.
-6. **Installer**: `curl | bash` without checking `checksums.txt`. On a fresh
+6. **Installer**: `curl | bash` without checking `checksums.txt` (*fixed
+   in v0.19: it verifies the binary*). On a fresh
    Lima VM, Incus init failed (`Failed to automatically find an unused IPv4
    subnet`, then `Device doesn't exist`).
 7. **Docker-in-container on by default** (nesting). Should
@@ -90,7 +91,9 @@ belongs to the coi author.
     a session; `install` or a rename would work). On an existing host it
     still installs ZFS and creates `zfs-pool` when the containers already
     use `btrfs-pool`. Could it skip storage setup when the default profile
-    has a root disk?
+    has a root disk? *v0.20 in a Lima VM goes the other way: it creates
+    `btrfs-pool` and tries to make it the default when the containers are
+    on `zfs-pool`.*
 22. **`coi build` keeps every image version** until `coi image cleanup`.
     Could builds prune old versions themselves (e.g. a `keep` setting)? *Here:
     `setup.sh` cleans up after building.*
@@ -115,7 +118,9 @@ belongs to the coi author.
     own environment (or wrap the command in `env PATH=...`)? *Here:
     `[environment] BASH_ENV` points at a file from
     `coi/profiles/base/build.sh` that puts the mise shims back.*
-26. **A critical monitor match deletes a persistent container.** With
+26. *Fixed in v0.19 (#1222): a persistent container is paused instead,
+    and reverse-shell text in other programs' arguments no longer matches
+    (#1231).* **A critical monitor match deletes a persistent container.** With
     `auto_kill_on_critical`, a "Reverse shell detected" match (here: a
     diagnostic `bash -ic 'echo $PATH'` run from the host with `incus exec`)
     killed and removed the project's persistent container with everything
@@ -132,3 +137,12 @@ belongs to the coi author.
     `coi run` take `--model`/`--effort`? *Here: `coilab` writes an
     inheriting profile per model/effort and strips the keys from the
     stopped container's files before reuse.*
+28. **Read-only host tool configs break `git checkout`** (v0.20.0, #1200).
+    When a protected file such as `.tool-versions` or `lefthook.yml`
+    differs between branches, `git checkout` in the container switches the
+    branch but can't replace the file; it keeps the old content, shows it
+    as modified, and a `git commit -a` then reverts it on the new branch.
+    Could coi warn when the agent's checkout hits a protected path, or
+    protect these files at the host (e.g. refuse a hook change at commit)
+    rather than in the working tree? *Here: `.tool-versions` is in
+    `[security] writable_paths`.*

@@ -339,13 +339,13 @@ limactl shell coi
 changes are applied with `limactl edit coi` (see `CLAUDE.md`).
 
 In the VM, install coi from a release tag (the version is `COI_VERSION` in
-`setup.sh`) and check the binary against `checksums.txt`; the installer
-doesn't:
+`setup.sh`) and check the binary against `checksums.txt` (the installer does
+too since v0.19; `setup.sh` keeps its own check):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/coipond/coi/v0.18.0/install.sh -o install.sh
-NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.18.0 bash install.sh
-curl -fsSL https://github.com/coipond/coi/releases/download/v0.18.0/checksums.txt | grep coi-linux-arm64
+curl -fsSL https://raw.githubusercontent.com/coipond/coi/v0.20.0/install.sh -o install.sh
+NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.20.0 bash install.sh
+curl -fsSL https://github.com/coipond/coi/releases/download/v0.20.0/checksums.txt | grep coi-linux-arm64
 sha256sum /usr/local/bin/coi                  # must match
 ```
 

@@ -202,9 +202,10 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 
 **Don't debug inside a project's container.** coi's monitor watches every
 process in it, including the ones you start with `incus exec` or `coi
-container exec`, and a critical match kills and deletes the container (gems
-and installed runtimes with it) without asking. `bash -i` in a command line
-reads as a reverse shell (critical); reading `/proc/<pid>/environ` and root
+container exec`. Since v0.19 a critical match pauses a persistent container
+(`coi list` shows `Reason: monitor:<threat>`; `coi unfreeze` or `coi kill`
+it) instead of deleting it; a non-persistent one is still deleted. A real
+`bash -i` in a command reads as a reverse shell (critical); reading `/proc/<pid>/environ` and root
 sessions are logged as warnings. Probe in a smoke container instead, keep
 `-i` and `/dev/tcp` out of commands, and never print a process's command
 line or environment: the session's holds the Claude token. What the monitor
