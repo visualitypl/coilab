@@ -344,6 +344,43 @@ one unprivileged system container per project (systemd, own services).
   - The network was `mode = "allowlist"` with one entry that routes nowhere
     (`192.0.2.1:9`; coi refuses an empty list, question 30): no internet,
     no DNS, no port of the VM.
+- **Gateway prototype, second part: everything else through the same
+  socket, filtered by host name** (2026-12-27; still a prototype). No
+  packaged tool does it alone: squid and tinyproxy listen on TCP only, and
+  the socket a request arrives on is what tells projects apart; HAProxy
+  listens on sockets but can't end a `CONNECT`; apt's Caddy has no forward
+  proxy. So a script of about 230 lines, Python's standard library only,
+  listens on one socket per project, reads that project's list of hosts on
+  every request, resolves the name itself and connects only to a public
+  address (an allowed name, or `*`, never reaches the VM, the Mac or
+  another container), logs each decision, and hands requests in origin
+  form (`POST /v1/messages`) to the Caddy above.
+  - In the container the one relay port is both `ANTHROPIC_BASE_URL` and
+    `HTTP(S)_PROXY` (upper and lower case), with `NO_PROXY` for localhost.
+    Through it, in a `base` container with no network: `git clone` over
+    HTTPS, `npm install`, `pnpm add`, `pip install`, `mise use ruby`,
+    `bundle install` (rails, pg), `apt-get update` under `sudo`, and
+    Playwright's browser download all worked.
+  - Hosts those reached: `github.com`, `*.githubusercontent.com`,
+    `registry.npmjs.org`, `rubygems.org`, `index.rubygems.org`, `pypi.org`,
+    `files.pythonhosted.org`, `mise-versions.jdx.dev`,
+    `tuf-repo-cdn.sigstore.dev`, `cdn.playwright.dev`,
+    `playwright.download.prss.microsoft.com`, `storage.googleapis.com`, on
+    port 80 `archive.ubuntu.com` and `security.ubuntu.com`, and the image's
+    extra apt sources (`download.docker.com`, `deb.nodesource.com`,
+    `cli.github.com`). With the list closed to them (without
+    `storage.googleapis.com` and the extra apt sources) the installs still
+    worked and other hosts got `403`.
+  - Claude Code under a closed list: the session works. It also calls
+    `api.anthropic.com` directly, past `ANTHROPIC_BASE_URL` (17 refused
+    tunnels in a short session), and `downloads.claude.ai` for its update.
+    WebFetch needs the first: its check of the page's domain fails, for
+    every domain, listed or not. Allowing a tunnel to `api.anthropic.com`
+    would let a container talk to Anthropic with any account, which the
+    gateway exists to prevent.
+  - The monitor reported nothing new for the container (loopback
+    connections aren't checked); "Environment variable scanning detected"
+    warnings appear in every project's log.
 
 ## Installation (what `setup.sh` handles)
 
