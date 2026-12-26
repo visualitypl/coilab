@@ -46,7 +46,9 @@ belongs to the coi author.
     isn't supported. Is it planned?
 11. **Protected-path placeholders are created in the host workspace** and
     stay as untracked files (`.claude/`, `.codex/`, `.husky/`, `.vscode/`).
-12. **The VM gateway is fully open to containers.** The rule
+12. *Fixed in v0.17 (#981): the host accepts only DHCP, DNS and a
+    rate-limited ping from a container; seen on v0.20.0 in the `input` chain
+    of `nft list table ip coi`.* **The VM gateway is fully open to containers.** The rule
     `ip daddr 10.166.11.1 accept` doesn't filter ports, and Lima's sshd
     listens on `0.0.0.0:22` in the VM. Traffic to the VM itself takes its
     INPUT chain, which coi's FORWARD rules don't cover. Could coi manage an
@@ -147,3 +149,19 @@ belongs to the coi author.
     rather than in the working tree? *Here: the protection stays; the
     profiles' `CONTEXT.md` tells Claude not to commit such a file and to
     ask the developer.*
+29. **The monitor pauses a container for using a host port the firewall
+    opened for it** (v0.20.0). In allowlist mode an `allowed_domains` entry
+    that names an address of the host (`"<bridge gateway>:8377"`) gets an
+    accept rule in the `input` chain, as documented. The monitor's check
+    for it (`internal/network/egress_permits.go`, `EgressPermits`) reads
+    only the container's rules in the `forward` chain, where `10.0.0.0/8`
+    is rejected, so an established connection to that port is reported as
+    "Private address (should be blocked by firewall)", level high, and the
+    container is paused. A short `coi run` ends before the monitor sees it;
+    a session doesn't. Could the check read the `input` chain too? A
+    `[[network.hosts]]` entry wasn't tried. *Here: the gateway prototype
+    uses a forwarded Unix socket (`[[sockets]]`) instead.*
+30. **Allowlist mode refuses an empty list** ("allowlist mode requires at
+    least one allowed domain", `internal/network/manager.go`), so there is
+    no mode for a container with no network at all. *Here: one entry with
+    a documentation address that routes nowhere, `192.0.2.1:9`.*

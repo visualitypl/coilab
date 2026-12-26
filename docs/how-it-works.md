@@ -114,10 +114,11 @@ one unprivileged system container per project (systemd, own services).
 - **Files**: a container sees only its `/workspace` (plus masks and
   placeholders). Not `~/coilab`, not other projects, not this configuration.
 - **Network** (`restricted`, the default):
-  - the VM gateway `10.166.11.1` is allowed on every port, not only DNS
-    (`internal/network/nft_filter.go`); traffic to the VM itself goes through
-    its INPUT chain, which coi doesn't filter, so VM services such as Lima's
-    sshd are reachable
+  - the VM itself (the bridge gateway: `10.166.11.1` where `setup.sh` made
+    the network, another address where coi's installer did) accepts only
+    DHCP, DNS and a rate-limited ping from a container since v0.17 (#981);
+    every other port, Lima's sshd included, is rejected (checked 2026-12-27
+    on v0.20.0: the `input` chain of `nft list table ip coi`)
   - `10.0.0.0/8` (other containers), `172.16/12`, `192.168/16` and
     `169.254/16` are rejected
   - IP/ARP anti-spoofing on the veth
@@ -315,6 +316,34 @@ one unprivileged system container per project (systemd, own services).
   tokens can be limited per branch. That was too invasive for client repos,
   so it was dropped; a ruleset script (`github-grant.sh`) is in git history
   at 0beab66.
+
+- **Gateway prototype: Claude without the token in the container**
+  (2026-12-27, coi v0.20.0, Claude Code 2.1.358; a prototype in a smoke
+  project, not part of the setup). A reverse proxy in the VM (Caddy 2.6
+  from apt) forwards to `https://api.anthropic.com` and sets
+  `Authorization: Bearer <token>` itself, reading the token from
+  `home/.claude-oauth-token` at start. The container gets
+  `CLAUDE_CODE_OAUTH_TOKEN` with a placeholder (a profile's `env_commands`
+  entry overrides the default one) and `ANTHROPIC_BASE_URL` pointing at the
+  gateway. Claude stays in subscription mode (the banner says "Claude
+  subscription"); a headless `coi run --prompt` and an interactive session
+  both work, with tools, WebSearch (it runs on Anthropic's side) and the
+  usage limits in the status line. The gateway saw only `POST
+  /v1/messages` and `HEAD /api/hello`. WebFetch fails ("Unable to verify if
+  domain ... is safe to fetch"), and so does the auto-update: the container
+  had no network.
+  - Transport: the gateway listens on a Unix socket in the VM, coi forwards
+    it (`[[sockets]]`, an Incus proxy device; the socket in the container
+    belongs to `code`, mode 0600), and `systemd-socket-proxyd` in the
+    container (a `.socket` unit on `127.0.0.1:8377`, part of systemd, so
+    nothing to install) relays to it. Loopback connections aren't checked
+    by the monitor.
+  - With the gateway on the bridge address instead (`allowed_domains =
+    ["<gateway>:8377"]`), the firewall let it through, but the monitor
+    paused the container (upstream question 29).
+  - The network was `mode = "allowlist"` with one entry that routes nowhere
+    (`192.0.2.1:9`; coi refuses an empty list, question 30): no internet,
+    no DNS, no port of the VM.
 
 ## Installation (what `setup.sh` handles)
 
