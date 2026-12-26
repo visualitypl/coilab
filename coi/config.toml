@@ -69,11 +69,8 @@ secret_paths = [
   "*.tfvars", "*.tfstate",
   "secrets/**",
 ]
-# Since v0.19 coi mounts host tool configs read-only when present (#1200),
-# .tool-versions among them. Git can't replace a read-only file, so a
-# checkout of a branch with other versions keeps the old file, which then
-# shows as modified, and a `git commit -a` reverts the versions (seen
-# 2026-12-26, v0.20.0). .tool-versions only lists versions, so it's
-# writable; mise.toml and the hook configs stay read-only (they can run
-# commands, also on the Mac).
-writable_paths = [".tool-versions"]
+# Since v0.19 coi also mounts host tool configs (.tool-versions, mise.toml,
+# lefthook, .mcp.json, ...) read-only when present (#1200): host tools run
+# them without a prompt. Kept on purpose, although a checkout that changes
+# one leaves the old file (docs/how-it-works.md); CONTEXT.md tells Claude
+# what to do then. Don't add them to writable_paths.

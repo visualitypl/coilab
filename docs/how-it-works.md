@@ -10,12 +10,12 @@ smoke container:
   `protected_paths` in coi's `default_config.toml`), `.tool-versions` among
   them. Git can't replace such a file: `git checkout` of a branch with other
   versions "succeeds", keeps the old file and shows it as modified, so a
-  `git commit -a` reverts the versions. `coi/config.toml` makes
-  `.tool-versions` writable (`[security] writable_paths`); `mise.toml`, the
-  lefthook/pre-commit configs and `.mcp.json` stay read-only, since they can
-  run commands (also on the Mac). A branch that changes one of those has the
-  same checkout problem; change them on the Mac. A container picks up the
-  setting at its next start.
+  `git commit -a` reverts the versions. The protection stays: mise reads
+  `.tool-versions` on the host, and an entry like `npm:<pkg>` or a `ref:`
+  version can run code there on install. (It was briefly made writable with
+  `[security] writable_paths` and reverted.) The profiles' `CONTEXT.md`
+  tells Claude not to commit such a file and to ask the developer to change
+  it on the Mac.
 - `coi health` reports "Restricted mode broken: external internet not
   accessible": its probe container can't reach `https://api.anthropic.com`
   within 5 s. A smoke container in restricted mode reaches it, github.com

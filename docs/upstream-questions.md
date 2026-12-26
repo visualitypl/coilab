@@ -144,5 +144,6 @@ belongs to the coi author.
     as modified, and a `git commit -a` then reverts it on the new branch.
     Could coi warn when the agent's checkout hits a protected path, or
     protect these files at the host (e.g. refuse a hook change at commit)
-    rather than in the working tree? *Here: `.tool-versions` is in
-    `[security] writable_paths`.*
+    rather than in the working tree? *Here: the protection stays; the
+    profiles' `CONTEXT.md` tells Claude not to commit such a file and to
+    ask the developer.*
