@@ -437,6 +437,18 @@ What the two prototype entries above found, built in:
   Code's wasn't tried. Closing it would mean reading each request's JSON in
   the gateway and refusing `mcp_servers` and server tools other than web
   search.
+- **Not checked: the host name inside a tunnel.** The gateway allows a
+  `CONNECT` by the name in it and then passes bytes; it doesn't read the
+  TLS hello. Checked 2026-12-27 in a closed smoke project: `curl
+  --connect-to www.cloudflare.com:443:registry.npmjs.org:443
+  https://www.cloudflare.com/cdn-cgi/trace` answered (`h=www.cloudflare.com`)
+  through the tunnel the list allows for `registry.npmjs.org`, while the
+  same URL asked for directly was refused. So a closed project reaches any
+  site served from the same CDN addresses as a host on its list (Cloudflare
+  for npm; Fastly for RubyGems, PyPI and GitHub's content hosts). Closing it
+  means reading the hello's server name in the gateway, requiring it to be
+  the `CONNECT` host, and refusing an encrypted hello (ECH), which Chromium
+  sends on every connection; not built. A sealed project has no tunnels.
 - **In `coi/config.toml`**: no network (`allowlist`, one entry that routes
   nowhere), `ANTHROPIC_BASE_URL` and the proxy variables in
   `[defaults.environment]`, a placeholder for `CLAUDE_CODE_OAUTH_TOKEN`.
@@ -525,6 +537,42 @@ as the command:
 - A `.git/commondir` naming a directory with its own `config` works the
   same way for the root repository (git reads that config); coi's read-only
   placeholder (`./`) is what stops it.
+
+**What a push compares with** (2026-12-27, later the same day). The first
+`.github/` check in `cl push` compared the branch with
+`refs/remotes/origin/<branch>`, or with its merge base with origin's default
+branch. Both are read from `.git`, which the worker writes. Checked in a
+smoke project with a local bare repository as origin:
+
+- a worker commits a new workflow and runs
+  `git update-ref refs/remotes/origin/<branch> HEAD`: the branch looked
+  already pushed, nothing under `.github/` differed, and `cl push` sent it
+  without `--ci`;
+- with `git replace <commit> <another commit>` git on the Mac showed the
+  other commit's files (the list in the refusal named the wrong file), while
+  a push sends the real one. A grafts file (`.git/info/grafts`, still read
+  by git 2.50) does the same to history.
+
+Now: `hostgit` runs with `GIT_NO_REPLACE_OBJECTS=1` and
+`GIT_GRAFT_FILE=/dev/null`, and `cl push` takes what origin has from
+`state/origin/<project>`, which only `coilab` writes, from what git reported
+on the Mac itself: the clone of `cl new`, the lines of
+`git fetch --porcelain -v` in `cl fetch` (one per branch, with origin's
+commit, whatever the local ref said), and each finished `cl push`. Origin's
+default branch comes from `git ls-remote --symref` the first time (a second
+connection, once per project). A branch goes without `--ci` when the id of
+its `.github/` tree equals the one of origin's copy of that branch, or one
+origin's default branch has had (recorded at each fetch); ids of trees are
+compared, so no history is walked. The commit is resolved once and pushed
+by its id, so a branch moved between the check and the push changes
+nothing. Verified with the two cases above (both refused, the right file
+named), a harmless branch (pushed), the default branch (refused), `--ci`
+(pushed), and the same branch again (nothing to send).
+
+Not covered: objects that lie about their own content (a hand-made pack
+whose index names other ids); git on the Mac reads the worker's object
+store. A clean copy of each project on the Mac, which pushes would go
+through, would close that; it isn't built.
 
 What `coilab` can't cover: plain `git` run by hand in `projects/` on the
 Mac, or an editor's git integration opened on a project there. Use `cl`,

@@ -190,7 +190,7 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | `bin/coilab` | The `coilab` command (`cl`): projects, sessions and tasks (see "Working with the hub") |
 | `mac/coilab.sh` | Loaded from `~/.zshrc`: `coilab` on PATH, the `cl` alias, and the `coi` command, which runs coi in the VM in the current folder |
 | `.claude/settings.json` | The hub's permissions (`coilab` without prompts, but it asks before widening a project's network, before a push that changes `.github/` and before it edits the sandbox itself: `bin/`, `coi/`, `home/`, `mac/`, `setup.sh`, `lima.yaml`, its own settings; no access to `projects/`, the Claude token or `home/secrets/`, and no edits in `state/`) and the hook that shows `cl status` when a hub starts |
-| `state/`, `hub/`, `projects/` | Not in git: coilab's profiles, network policies, owners and task logs; the hub's prompt templates and screenshots; the projects |
+| `state/`, `hub/`, `projects/` | Not in git: coilab's profiles, network policies, owners, its record of what each origin has and task logs; the hub's prompt templates and screenshots; the projects |
 | `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
@@ -382,10 +382,16 @@ containers get no key at all. Workers commit, and GitHub is reached from the
 Mac only: `cl fetch <project>` and `cl push <project> [<branch>]` (or the
 hub, with the same commands) run git in the project's folder with your own
 SSH setup. `cl push` sends feature branches only, never forced, and runs
-nothing from the repository (no hooks). A branch that changes `.github/`
+nothing from the repository (no hooks). A branch whose `.github/`
 (workflows and their actions: what GitHub runs for the repository, with its
-secrets, as soon as the branch arrives) is refused with the list of files;
-`cl push <project> <branch> --ci` sends it once you've read the change.
+secrets, as soon as the branch arrives) is one origin doesn't have yet is
+refused with the list of files; `cl push <project> <branch> --ci` sends it
+once you've read the change. What origin has is not read from the project's
+`.git` (the worker writes there, remote-tracking refs included): `cl` keeps
+its own record in `state/origin/<project>`, written by `cl new` from the
+clone, by every `cl fetch` from git's output, and by every finished
+`cl push`. A project cloned before this record existed needs one
+`cl fetch <project>` first; `cl push` says so.
 That covers the workflow files only: code a workflow already runs on a push
 (tests, build scripts) runs as the worker wrote it, so keep secrets out of
 workflows that run on feature branches. It also works later; to
