@@ -360,15 +360,20 @@ class Gateway:
                 if upstream is None:
                     return await self.refuse(writer, 403, f"{host}:{port}: {reason}")
                 writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
-                # When a specific host (not "*") allowed this TLS tunnel, the
-                # name inside it must be that host: the policy allows a name,
-                # but a connection reaches an address, and allowed hosts share
-                # CDN addresses with the rest of the internet. Read the
-                # ClientHello, require its SNI to be the CONNECT host, and
-                # refuse an encrypted hello (ECH), which hides the real name.
-                # Skipped for "*" (open: any name is allowed anyway) and for
-                # ports other than 443 (no TLS SNI, e.g. git over SSH on 22).
-                if port == 443 and not self.open_wildcard(project, port):
+                # When a specific host (not "*") allowed this tunnel, the name
+                # inside it must be that host: the policy allows a name, but a
+                # connection reaches an address, and allowed hosts share CDN
+                # addresses with the rest of the internet. Read the ClientHello,
+                # require its SNI to be the CONNECT host, and refuse an encrypted
+                # hello (ECH), which hides the real name. A CONNECT here carries
+                # TLS (HTTPS), so this runs on 443 and on any other TLS port a
+                # project allows — a host allowed on, say, 8443 is pinned the
+                # same way. Skipped for "*" (open: any name is allowed anyway)
+                # and for SSH on port 22, which carries no TLS hello (git over
+                # SSH; the server speaks first, so there is no ClientHello to
+                # read). A non-22 port that isn't TLS (e.g. SSH on a custom
+                # port) fails closed here: "no TLS ClientHello".
+                if port != 22 and not self.open_wildcard(project, port):
                     hello = await self.read_client_hello(reader)
                     sni, ech = client_hello_sni(hello)
                     if not hello:

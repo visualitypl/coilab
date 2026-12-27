@@ -726,7 +726,11 @@ cmd_read() {
   local name="$1" lines="${2:-0}"
   need_project "$name"; need_session "$name"
   [[ "$lines" =~ ^[0-9]+$ ]] || die "lines must be a number."
-  ctmux "$name" capture-pane -p -J -S "-$lines" -t "$(tmux_target "$name")"
+  # capture-pane -p (no -e) already emits the pane's cells as plain text, not
+  # the worker's raw escape sequences; plain_text is defence in depth, and
+  # keeps this path consistent with cl log and the board (any stray control
+  # byte stripped before the screen reaches a terminal or the hub).
+  ctmux "$name" capture-pane -p -J -S "-$lines" -t "$(tmux_target "$name")" | plain_text
 }
 
 # The conversation of a project's session, read from Claude's transcript in
