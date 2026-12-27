@@ -428,15 +428,25 @@ What the two prototype entries above found, built in:
   through `ANTHROPIC_BASE_URL`; `/api/hello` and
   `/v1/messages/count_tokens` are on the list for the calls seen in the
   prototype and for token counts.
-- **Not checked: what a request asks Anthropic to do.** The API has tools
-  that run on Anthropic's side and reach out (web fetch, the MCP connector
-  with a server URL in the request), and the gateway doesn't read bodies.
-  A plain `curl` to `/v1/messages` from a container, with the OAuth beta
-  header, got `429 rate_limit_error`, with or without those tools: the
-  token serves Claude Code's requests only. A request dressed as Claude
-  Code's wasn't tried. Closing it would mean reading each request's JSON in
-  the gateway and refusing `mcp_servers` and server tools other than web
-  search.
+- **Checked: what a request asks Anthropic to do.** The API has tools that
+  run on Anthropic's side and reach out (web fetch, the MCP connector with a
+  server URL in the request), so a request to `/v1/messages` was another way
+  out of a closed or sealed project, past the path check. A plain `curl`
+  with only the OAuth beta header gets `429 rate_limit_error`, but the same
+  request with a `system` block of exactly "You are Claude Code, Anthropic's
+  official CLI for Claude." gets `200`: that one string is all that gates a
+  hand-crafted request, and anything in a container can send it. Verified
+  2026-12-27 from a sealed container (the developer's token): such a request
+  with a `web_fetch` server tool fetched `https://example.com` and got its
+  text back. So the gateway now reads the body of every request it sends to
+  Anthropic (Content-Length or chunked, `Expect: 100-continue` answered,
+  capped at 32 MB), parses it strictly (duplicate keys and `\u` escapes
+  don't hide a tool), and refuses `mcp_servers` or any `tools` entry whose
+  `type` is not `custom` or a `web_search` variant (`anthropic_body_ok`).
+  Claude Code's own tools are custom tools and its WebSearch is the
+  `web_search` server tool, so a normal session is unaffected (verified: a
+  `web_search` request and a real headless task still work; `web_fetch` and
+  `mcp_servers` get 403).
 - **Not checked: the host name inside a tunnel.** The gateway allows a
   `CONNECT` by the name in it and then passes bytes; it doesn't read the
   TLS hello. Checked 2026-12-27 in a closed smoke project: `curl

@@ -22,7 +22,10 @@ Requests:
                            anthropic.paths next to this file; one path per
                            line, the same for every project, read on every
                            request). One request per connection, so each
-                           one is checked and logged here.
+                           one is checked and logged here. Its JSON body is
+                           read and refused when it asks Anthropic to reach
+                           out on its own (mcp_servers, or a server tool
+                           other than web search).
 
 A name is resolved here, and only public addresses are connected to: an
 allowed name, or "*", never reaches the VM, the Mac, another container or a
@@ -43,6 +46,8 @@ from urllib.parse import urlsplit
 MAX_HEAD = 64 * 1024      # request line + headers
 HEAD_TIMEOUT = 20         # seconds to send them
 CONNECT_TIMEOUT = 15
+MAX_BODY = 32 * 1024 * 1024  # a request body read to inspect; Anthropic's own cap
+BODY_TIMEOUT = 30            # seconds to send it
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A host name or an IPv4 address, nothing else: what a container sends ends up
 # in the log, which people and the hub read.
@@ -71,6 +76,66 @@ def host_matches(pattern, host):
     if pattern.startswith("*."):
         return host.endswith(pattern[1:]) and len(host) > len(pattern) - 1
     return host == pattern
+
+
+class _DuplicateKey(Exception):
+    pass
+
+
+def _reject_duplicate_keys(pairs):
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise _DuplicateKey(key)
+        seen[key] = value
+    return seen
+
+
+def anthropic_body_ok(body):
+    """Whether a /v1/messages (or count_tokens) body may go on to Anthropic.
+
+    The proxy adds the Claude token, so a body that asks Anthropic to reach
+    out from its own servers is a way out of a closed or sealed project that
+    the path check can't see. Two such asks: `mcp_servers` (the MCP connector,
+    a server URL carried in the request) and any server-side tool other than
+    web search (e.g. `web_fetch`, which returns a page's content to the
+    caller). Claude Code's own tools are custom tools (name + input_schema, no
+    server `type`), and its WebSearch is the `web_search` server tool, so both
+    pass.
+
+    Parsed strictly and checked on the parsed structure, so a key hidden
+    behind a \\u escape, or a duplicate key, can't slip a tool past.
+    """
+    try:
+        obj = json.loads(body, object_pairs_hook=_reject_duplicate_keys)
+    except _DuplicateKey as e:
+        return False, f"duplicate key {e}"
+    except ValueError:
+        return False, "not valid JSON"
+    if not isinstance(obj, dict):
+        return False, "not a JSON object"
+    if obj.get("mcp_servers"):
+        return False, "mcp_servers"
+    tools = obj.get("tools")
+    if isinstance(tools, list):
+        for tool in tools:
+            if isinstance(tool, dict):
+                kind = tool.get("type")
+                if kind is not None and kind != "custom" and not str(kind).startswith("web_search"):
+                    return False, f"server tool {str(kind)[:40]!r}"
+    return True, None
+
+
+def parse_headers(rest):
+    """Header lines (bytes, CRLF-separated) as a {lowercased name: value} dict.
+    Only the few fields the body reader needs; the request is forwarded from
+    the raw lines, not from this."""
+    headers = {}
+    for line in rest.split(b"\r\n"):
+        name, sep, value = line.partition(b":")
+        if sep:
+            headers[name.strip().lower().decode("latin-1")] = value.strip().decode("latin-1")
+    return headers
 
 
 class Gateway:
@@ -128,6 +193,53 @@ class Gateway:
                 continue
         return None, "connection failed"
 
+    async def read_body(self, reader, writer, headers):
+        """The request body (bytes) when the request declares one, else b"".
+
+        Returns (body, declared, reason): `declared` is whether the request
+        said it carries a body (Content-Length or chunked), so the forwarded
+        request keeps a body only then; `reason` is set when a declared body
+        can't be read, and then body is None.
+        """
+        te = headers.get("transfer-encoding", "").lower()
+        expect = headers.get("expect", "").lower()
+        if "chunked" in te:
+            if expect == "100-continue":
+                writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+                await writer.drain()
+            body = bytearray()
+            try:
+                while True:
+                    line = await asyncio.wait_for(reader.readuntil(b"\r\n"), BODY_TIMEOUT)
+                    size = int(line.split(b";", 1)[0].strip(), 16)
+                    if size == 0:
+                        await asyncio.wait_for(reader.readuntil(b"\r\n"), BODY_TIMEOUT)
+                        break
+                    if len(body) + size > MAX_BODY:
+                        return None, True, "body too large"
+                    body += await asyncio.wait_for(reader.readexactly(size), BODY_TIMEOUT)
+                    await asyncio.wait_for(reader.readexactly(2), BODY_TIMEOUT)  # CRLF
+            except (asyncio.IncompleteReadError, asyncio.LimitOverrunError,
+                    asyncio.TimeoutError, ValueError):
+                return None, True, "bad chunked body"
+            return bytes(body), True, None
+        length = headers.get("content-length")
+        if length is not None:
+            if not length.isdigit():
+                return None, True, "bad content-length"
+            n = int(length)
+            if n > MAX_BODY:
+                return None, True, "body too large"
+            if expect == "100-continue":
+                writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+                await writer.drain()
+            try:
+                body = await asyncio.wait_for(reader.readexactly(n), BODY_TIMEOUT) if n else b""
+            except (asyncio.IncompleteReadError, asyncio.TimeoutError):
+                return None, True, "short body"
+            return body, True, None
+        return b"", False, None
+
     async def handle(self, project, reader, writer):
         upstream = None
         try:
@@ -164,17 +276,34 @@ class Gateway:
                 if not self.anthropic_allowed(path):
                     self.log(project, kind="anthropic", allowed=False, reason="path not on the list", **shown)
                     return await self.refuse(writer, 403, f"{shown['path']}: not a path that goes on to Anthropic")
+                body, declared, reason = await self.read_body(reader, writer, parse_headers(rest))
+                if reason:
+                    self.log(project, kind="anthropic", allowed=False, reason=reason, **shown)
+                    return await self.refuse(writer, 413 if reason == "body too large" else 400, reason)
+                if body:
+                    ok, why = anthropic_body_ok(body)
+                    if not ok:
+                        self.log(project, kind="anthropic", allowed=False, reason="body: " + why, **shown)
+                        return await self.refuse(
+                            writer, 403,
+                            f"request body: {why} would ask Anthropic to reach out on its own")
                 try:
                     upstream = await asyncio.open_unix_connection(self.anthropic_socket)
                 except OSError:
                     self.log(project, kind="anthropic", allowed=False, reason="proxy down", **shown)
                     return await self.refuse(writer, 502, "the Anthropic proxy isn't running")
                 self.log(project, kind="anthropic", allowed=True, **shown)
-                # One request per connection: the next one comes back here,
-                # to be checked and logged like this one.
-                headers = [h for h in rest.split(b"\r\n") if h and
-                           not h.lower().startswith((b"connection:", b"keep-alive:"))]
-                upstream[1].write(first + b"\r\n" + b"\r\n".join(headers + [b"Connection: close"]) + b"\r\n\r\n")
+                # One request per connection: the next one comes back here, to
+                # be checked and logged like this one. The body is read in full
+                # above (so it can be inspected) and sent on with a fresh
+                # Content-Length.
+                forward = [h for h in rest.split(b"\r\n") if h and not h.lower().startswith(
+                    (b"connection:", b"keep-alive:", b"expect:",
+                     b"transfer-encoding:", b"content-length:"))]
+                if declared:
+                    forward.append(b"Content-Length: " + str(len(body)).encode())
+                forward.append(b"Connection: close")
+                upstream[1].write(first + b"\r\n" + b"\r\n".join(forward) + b"\r\n\r\n" + body)
             elif target.lower().startswith("http://"):
                 url = urlsplit(target)
                 host, port = (url.hostname or "").lower(), url.port or 80
