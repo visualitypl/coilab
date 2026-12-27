@@ -16,3 +16,8 @@ pool = 2
 [[ports.map]]
 name = "web"                 # Django / FastAPI / Flask, published as COI_PORT_WEB
 container = 8000
+
+# Code projects may run Docker (compose files, test services), which needs
+# nested containers: the kernel hardening of base stays off here.
+[security]
+reduce_kernel_surface = false

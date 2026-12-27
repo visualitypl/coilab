@@ -19,6 +19,12 @@ set -euo pipefail
 
 COI_VERSION="v0.20.0"
 COI_REPO="coipond/coi"   # moved from mensfeld/code-on-incus in v0.14.0
+# sha256 of that version's installer (install.sh at the tag) and of its
+# coi-linux-arm64 binary (the release's checksums.txt). Written down here,
+# so a tag or a release that is changed later doesn't get installed. On an
+# upgrade, replace both along with COI_VERSION (CLAUDE.md, "coi upgrade").
+COI_INSTALL_SHA256="a80a1694c0ea108057df71b7b371519cc8bd0da4410a050acc70011b942f55e9"
+COI_SHA256="8825870b987109079fed6f9686090b383b31e6b2591e649f7018f2a4af89132e"
 ALL_STACKS=(rails node rust python)
 # Containers live in one storage pool in the VM; the VM's disk is the pool
 # plus room for Ubuntu, the image tarballs and builds. Both are sparse files
@@ -344,10 +350,18 @@ if [[ "$installed" != *" $COI_VERSION"* ]]; then
   # busy") while a session runs it. Moving it aside works; running sessions
   # keep the old program, and it comes back if the install fails.
   vm bash -c '[ ! -e /usr/local/bin/coi ] || sudo mv -f /usr/local/bin/coi /usr/local/bin/coi.previous'
-  # The installer exits non-zero on a fresh Lima VM, where Incus init fails;
-  # the next step finishes that part.
+  # The installer runs only when it is the file written down above. It exits
+  # non-zero on a fresh Lima VM, where Incus init fails; the next step
+  # finishes that part.
   vm bash -c "curl -fsSL https://raw.githubusercontent.com/$COI_REPO/$COI_VERSION/install.sh -o /tmp/coi-install.sh &&
-    NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=$COI_VERSION bash /tmp/coi-install.sh" || true
+    echo '$COI_INSTALL_SHA256  /tmp/coi-install.sh' | sha256sum -c --quiet -" ||
+    {
+      vm bash -c '[ ! -e /usr/local/bin/coi.previous ] || sudo mv /usr/local/bin/coi.previous /usr/local/bin/coi'
+      die "the coi installer for $COI_VERSION couldn't be downloaded, or isn't the file this setup expects" \
+          "(COI_INSTALL_SHA256 in setup.sh). It was not run. Check the network and run ./setup.sh again;" \
+          "if it stays, the tag was changed after this setup was written: don't install it unchecked."
+    }
+  vm bash -c "NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=$COI_VERSION bash /tmp/coi-install.sh" || true
   if ! vm test -x /usr/local/bin/coi; then
     vm bash -c '[ ! -e /usr/local/bin/coi.previous ] || sudo mv /usr/local/bin/coi.previous /usr/local/bin/coi'
     die "the coi installer failed; see its output above." \
@@ -356,21 +370,17 @@ if [[ "$installed" != *" $COI_VERSION"* ]]; then
   fi
   vm sudo rm -f /usr/local/bin/coi.previous
 fi
-# install.sh doesn't check the binary against the release's checksums.txt.
-# Only a real mismatch removes it; a failed download leaves it in place.
-expected="$(curl -fsSL "https://github.com/$COI_REPO/releases/download/$COI_VERSION/checksums.txt" |
-  awk '$2 == "coi-linux-arm64" {print $1}' || true)"
-[ -n "$expected" ] ||
-  die "couldn't download the published checksums for coi $COI_VERSION to verify it." \
-      "Check the network, then run ./setup.sh again."
-vm bash -c "[ \"\$(sha256sum /usr/local/bin/coi | cut -d' ' -f1)\" = $expected ] || {
+# The binary has to be the one written down above (COI_SHA256, taken from the
+# release's checksums.txt when this version was chosen), on every run.
+vm bash -c "[ \"\$(sha256sum /usr/local/bin/coi | cut -d' ' -f1)\" = $COI_SHA256 ] || {
     sudo rm -f /usr/local/bin/coi
-    echo 'The coi program does not match its published checksum; removed /usr/local/bin/coi from the VM.' >&2
+    echo 'The coi program is not the one this setup expects; removed /usr/local/bin/coi from the VM.' >&2
     exit 1
   }" ||
-  die "coi doesn't match the published checksum for $COI_VERSION (see above)." \
-      "Run ./setup.sh again to reinstall it."
-note "$(vm coi version | head -1) is installed; its checksum matches the release."
+  die "coi doesn't match the checksum recorded for $COI_VERSION (COI_SHA256 in setup.sh; see above)." \
+      "Run ./setup.sh again to reinstall it. If it stays, the release was changed after this" \
+      "setup was written: don't use it unchecked."
+note "$(vm coi version | head -1) is installed; its checksum is the recorded one."
 
 step "Container networking and storage (Incus)"
 # On a fresh Lima VM the installer fails with "Failed to automatically find
@@ -826,8 +836,8 @@ if [ -s "$TOKEN_FILE" ]; then
   check_profile="$("$REPO/bin/coilab" profile smoke-setup 2>"$check_log")" &&
     limactl shell --workdir "$check_dir" "$VM" -- coi run --profile "$check_profile" -- \
       bash -c 'test -f /workspace/.setup-check || { echo "no /workspace/.setup-check"; exit 1; }
-        code="$(curl -s -o /dev/null -m 20 -w "%{http_code}" "$ANTHROPIC_BASE_URL/")"
-        [ "$code" != 000 ] || { echo "Anthropic not reached through the gateway ($ANTHROPIC_BASE_URL)"; exit 1; }' \
+        code="$(curl -s -o /dev/null -m 20 -w "%{http_code}" "$ANTHROPIC_BASE_URL/api/hello")"
+        case "$code" in 000|403|502) echo "Anthropic not reached through the gateway ($ANTHROPIC_BASE_URL/api/hello: $code)"; exit 1 ;; esac' \
       >>"$check_log" 2>&1 || check_ok=false
   # The container the test created (a container is keyed by its folder).
   for c in $(comm -13 <(sort <<<"$before") <(vm incus list --format csv --columns n | sort)); do

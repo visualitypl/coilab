@@ -34,7 +34,10 @@ Anything that breaks what this setup promises (README, `docs/how-it-works.md`):
   container, the LAN) through the gateway or around it,
 - a container using the GitHub key without the developer's approval, or
   reaching a repository the containers' account wasn't invited to,
-- `coilab push` sending a protected or default branch, or forcing a push,
+- a container's request reaching a path of Anthropic's API that isn't in
+  `coi/gateway/anthropic.paths`, or reaching Anthropic unlogged,
+- `coilab push` sending a protected or default branch, forcing a push, or
+  sending a change under `.github/` without `--ci`,
 - `coilab status` / `coilab fetch` / `coilab push` running code from a
   project on the Mac (hooks, git config, submodules and other nested
   repositories),

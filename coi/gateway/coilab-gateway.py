@@ -16,8 +16,13 @@ request, one destination per line:
 Requests:
 - CONNECT host:port        a tunnel, when the policy allows it
 - GET http://host/...      plain HTTP, when the policy allows host:80
-- POST /v1/messages ...    anything in origin form goes to the Anthropic
-                           proxy (--anthropic-socket), which sets the token
+- POST /v1/messages ...    a request in origin form goes to the Anthropic
+                           proxy (--anthropic-socket), which sets the token,
+                           when its path is in --anthropic-paths (default:
+                           anthropic.paths next to this file; one path per
+                           line, the same for every project, read on every
+                           request). One request per connection, so each
+                           one is checked and logged here.
 
 A name is resolved here, and only public addresses are connected to: an
 allowed name, or "*", never reaches the VM, the Mac, another container or a
@@ -42,6 +47,9 @@ NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A host name or an IPv4 address, nothing else: what a container sends ends up
 # in the log, which people and the hub read.
 HOST = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
+# A path that can be compared with the list as it is: no escapes, no "..",
+# no "//", nothing a server might read differently than this script does.
+PATH = re.compile(r"^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+/?$")
 
 
 def parse_policy(text):
@@ -70,6 +78,7 @@ class Gateway:
         self.socket_dir = args.socket_dir
         self.policy_dir = args.policy_dir
         self.anthropic_socket = args.anthropic_socket
+        self.anthropic_paths = args.anthropic_paths
         self.servers = {}
 
     def log(self, project, **fields):
@@ -83,6 +92,17 @@ class Gateway:
         except OSError:
             return False
         return any(p == port and host_matches(pattern, host) for pattern, p in rules)
+
+    def anthropic_allowed(self, path):
+        """Whether a request path goes on to Anthropic. No list: nothing does."""
+        if not PATH.match(path):
+            return False
+        try:
+            with open(self.anthropic_paths) as f:
+                listed = {line.split("#", 1)[0].strip() for line in f}
+        except OSError:
+            return False
+        return path in listed
 
     async def public_addresses(self, host, port):
         loop = asyncio.get_running_loop()
@@ -115,6 +135,11 @@ class Gateway:
                 head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HEAD_TIMEOUT)
             except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
                 return
+            # Lines end with CRLF and nothing else: a server that also takes a
+            # bare LF would see other lines than this script checks.
+            bare = head.replace(b"\r\n", b"")
+            if b"\n" in bare or b"\r" in bare:
+                return await self.refuse(writer, 400, "bad request")
             first, _, rest = head.partition(b"\r\n")
             parts = first.decode("latin-1").split(" ")
             if len(parts) != 3:
@@ -133,14 +158,23 @@ class Gateway:
                     return await self.refuse(writer, 403, f"{host}:{port}: {reason}")
                 writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
             elif target.startswith("/"):
+                path = target.split("?", 1)[0]
+                shown = {"method": re.sub(r"[^A-Z]", "?", method)[:16],
+                         "path": re.sub(r"[^A-Za-z0-9/_.-]", "?", path)[:120]}
+                if not self.anthropic_allowed(path):
+                    self.log(project, kind="anthropic", allowed=False, reason="path not on the list", **shown)
+                    return await self.refuse(writer, 403, f"{shown['path']}: not a path that goes on to Anthropic")
                 try:
                     upstream = await asyncio.open_unix_connection(self.anthropic_socket)
                 except OSError:
-                    self.log(project, kind="anthropic", allowed=False, reason="proxy down")
+                    self.log(project, kind="anthropic", allowed=False, reason="proxy down", **shown)
                     return await self.refuse(writer, 502, "the Anthropic proxy isn't running")
-                self.log(project, kind="anthropic", method=re.sub(r"[^A-Z]", "?", method)[:16],
-                         path=re.sub(r"[^A-Za-z0-9/_.-]", "?", target.split("?", 1)[0])[:120], allowed=True)
-                upstream[1].write(head)
+                self.log(project, kind="anthropic", allowed=True, **shown)
+                # One request per connection: the next one comes back here,
+                # to be checked and logged like this one.
+                headers = [h for h in rest.split(b"\r\n") if h and
+                           not h.lower().startswith((b"connection:", b"keep-alive:"))]
+                upstream[1].write(first + b"\r\n" + b"\r\n".join(headers + [b"Connection: close"]) + b"\r\n\r\n")
             elif target.lower().startswith("http://"):
                 url = urlsplit(target)
                 host, port = (url.hostname or "").lower(), url.port or 80
@@ -232,6 +266,8 @@ def main():
     parser.add_argument("--socket-dir", required=True)
     parser.add_argument("--policy-dir", required=True)
     parser.add_argument("--anthropic-socket", required=True)
+    parser.add_argument("--anthropic-paths",
+                        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "anthropic.paths"))
     args = parser.parse_args()
     os.umask(0o077)   # the sockets: this user only (Incus connects as root)
     os.makedirs(args.socket_dir, exist_ok=True)

@@ -23,3 +23,8 @@ pool = 4
 [[ports.map]]
 name = "web"                 # rails server on :3000, published as COI_PORT_WEB on the Mac
 container = 3000
+
+# Code projects may run Docker (compose files, test services), which needs
+# nested containers: the kernel hardening of base stays off here.
+[security]
+reduce_kernel_surface = false

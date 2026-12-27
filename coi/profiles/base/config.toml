@@ -32,3 +32,11 @@ BASH_ENV = "/etc/coi-env.sh"
 
 [ports]
 pool = 3                     # free identity-mapped ports, listed in COI_PORTS
+
+# The VM's kernel is what keeps containers apart. A base project (notes,
+# documents, small scripts) gets less of it: no nested containers, so no
+# Docker, and the io_uring, bpf, userfaultfd and keyring system calls are
+# refused (EPERM), the ones behind most recent container escapes. The stack
+# profiles turn this back off: their projects may run Docker.
+[security]
+reduce_kernel_surface = true

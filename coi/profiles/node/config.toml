@@ -21,3 +21,8 @@ container = 3000
 [[ports.map]]
 name = "vite"                # vite dev server, published as COI_PORT_VITE
 container = 5173
+
+# Code projects may run Docker (compose files, test services), which needs
+# nested containers: the kernel hardening of base stays off here.
+[security]
+reduce_kernel_surface = false

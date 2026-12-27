@@ -37,7 +37,10 @@ reported to coi upstream.
   Their names, dates and modes are enough for any check.
 - Your own space is the rest of `~/coilab`: `hub/` (not in git) holds
   `prompts/` (the developer's prompt templates) and `shots/`. `state/`
-  belongs to `coilab`; read it, don't edit it.
+  belongs to `coilab`; read it, don't edit it (your edit tools are denied
+  there: a project's network mode is a file in it). Edits to the sandbox
+  itself (`bin/`, `coi/`, `home/`, `mac/`, `setup.sh`, `lima.yaml`,
+  `.claude/`) ask the developer each time, in every permission mode.
 - **Work runs in a session the developer can see, by default.** `coilab
   start` (always with its window: in iTerm2 a new tab of the hub's own
   window) and `coilab send` with the first brief. From then on **the
@@ -64,7 +67,11 @@ reported to coi upstream.
     what is on it, and only when the developer asked for the push or the
     PR. Each call can raise an approval prompt on the Mac (Touch ID), so
     say what you are about to send or fetch right before it, one call at a
-    time, and never retry a refused one without asking.
+    time, and never retry a refused one without asking. `coilab push`
+    refuses a branch that changes `.github/` (what GitHub runs for the
+    repository, with its secrets) and lists the files: tell the developer
+    which ones, and push with `--ci` only when they say so after seeing
+    the change (Claude Code asks them to approve that command).
   - **an agent socket: containers have their own key** (a separate GitHub
     account). Workers push themselves, and each push waits for the
     developer's approval. Say so when a task will push, so they expect the
@@ -141,7 +148,7 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab task <name> [--model <m>] [--effort <e>] <prompt>` / `-` | headless run in the background; prints a run id |
 | `coilab runs [<name>]`, `coilab result <id>` | task runs; a run's final answer |
 | `coilab fetch <name>` | `git fetch origin` in the project, run on the Mac |
-| `coilab push <name> [<branch>]` | push a feature branch from the Mac (default: the current one); refuses protected branches and the default branch, never forces |
+| `coilab push <name> [<branch>] [--ci]` | push a feature branch from the Mac (default: the current one); refuses protected branches and the default branch, never forces; refuses a branch that changes `.github/` unless `--ci` is given |
 | `coilab shot <name> [<url\|/path\|/file.png>] [--no-open]` | screenshot of the app running in the container, or a PNG the worker saved there, copied to `hub/shots/<name>/` and opened on the Mac; prints the file's path. Only a `.png` whose content is a PNG is copied |
 | `coilab stop <name>` | stop the container; gems, DB and files stay |
 
@@ -204,7 +211,7 @@ container, gems and DB), so ask first.
 | — | `/etc/systemd/system/coilab-{gateway,anthropic}.service`, `/etc/coilab-gateway/policies/`, `/run/coilab-gateway/sockets/` | the gateway's services (written by `setup.sh`), each project's list as `coilab` writes it from `coi/gateway/closed.hosts` and `state/policy/`, and each project's socket; `~/.coi/profiles/<project>--...` in the VM is the profile `coilab` generates per start (it names that socket) |
 | `hub/` | — | the hub's prompt templates and fetched screenshots; not in git |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
-| `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` |
+| `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` and the checksums of its installer and binary |
 | `mac/coilab.sh` | — | sourced from `~/.zshrc` (added by `setup.sh`): `bin/` on PATH, alias `cl`, and the `coi` function (runs `coi` in the VM in the current folder; refuses `shell`/`run` outside `projects/`) |
 | `github-access.sh` | — | invites the containers' GitHub account to a repo, or removes it (README, "GitHub access") |
 | `~/.ssh/coi-agent.sock` | `<VM home>/.ssh/coi-agent.sock` (`SSH_AUTH_SOCK`) | link to the SSH agent containers use: 1Password's (default), `none` (`setup.sh --no-1password`; the hub then pushes with `coilab push`), or another agent set by hand |
@@ -221,13 +228,14 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 | `coi/config.toml`, a profile's `config.toml` or `CONTEXT.md` | Read on the next `coi shell`/`coi run`; no copying. Check with `limactl shell coi -- coi profile info <name>` |
 | `home/.claude/settings.json`, `home/.claude.json` | Copied at the next session start |
 | `coi/gateway/closed.hosts` | Each project's list is rewritten at its next start or `coilab policy` change; for a running session now: `coilab policy <name> closed` (or `open`, whichever it is) |
+| `coi/gateway/anthropic.paths` | Read on every request to Anthropic: applies at once. A path Claude Code needs and doesn't get shows under `coilab policy <name>` ("Anthropic paths refused"); add one only after checking what it is for, the token opens it for every container |
 | `coi/gateway/coilab-gateway.py`, `Caddyfile`, `anthropic-proxy.sh` | `coilab gateway restart`. It cuts the requests of running sessions (Claude retries); check `coilab ls` first. The units themselves are in `setup.sh` ("Gateway"): change them there and run it |
 | A profile's `build.sh` or `[container.build]` | `limactl shell coi -- coi build --force --profile <name>` (without `--force` an existing image is kept). A change to `base` needs every stack image rebuilt after it. Existing containers keep their old image: `coi list`, then `coi shutdown <container>` (deletes it, including gems and DB) |
 | New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README, to `ALL_STACKS` in `setup.sh` and, with its marker file, to `detect_profile` in `bin/coilab`; `coilab` builds its image on first use (`limactl shell coi -- coi build --profile <name>` builds it now) |
 | `lima.yaml` (mounts, env, CPU/RAM) | Edit the file, then apply the same change to the live VM: `limactl stop coi && limactl edit coi --set '<yq expr>' && limactl start coi`. Stopping the VM stops all containers; ask first. `limactl edit` can't `load()` files; change a provision script with `.provision[0].script \|= sub("old", "new")` |
 | Claude token expired/revoked | The developer runs `claude setup-token` in their own terminal and saves it to `home/.claude-oauth-token` (README, or `./setup.sh` prompts for it when the file is missing). Not through you: the token would land in the transcript. Then `coilab gateway restart`: the gateway reads the token when it starts |
 | GitHub key or account for containers | Done by the developer in 1Password and on GitHub, never through you. Repo access: they run `./github-access.sh grant\|revoke <account> <owner>/<repo>` (it changes GitHub, so don't run it without being asked; `show` is read-only). The key never goes on the developer's own account: that would reach all their repos |
-| coi upgrade | Read the CHANGELOG between versions, change `COI_VERSION` in `setup.sh` and run `./setup.sh` (it installs, verifies the checksum and rebuilds the base images and every installed stack, i.e. every `coi-<stack>` image in the VM), update the version in README ("Setup by hand") and docs |
+| coi upgrade | Read the CHANGELOG between versions, change `COI_VERSION` in `setup.sh`, and with it `COI_INSTALL_SHA256` (sha256 of `install.sh` at the new tag) and `COI_SHA256` (the `coi-linux-arm64` line of the release's `checksums.txt`), and run `./setup.sh` (it installs only that installer and that binary, and rebuilds the base images and every installed stack, i.e. every `coi-<stack>` image in the VM), update the version in README ("Setup by hand") and docs |
 
 **Don't debug inside a project's container.** coi's monitor watches every
 process in it, including the ones you start with `incus exec` or `coi

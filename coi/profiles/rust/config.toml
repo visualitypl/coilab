@@ -11,3 +11,8 @@ base = "coi-base"
 script = "build.sh"
 
 # [ports] inherited from base: pool only, servers pick a port from COI_PORTS.
+
+# Code projects may run Docker (compose files, test services), which needs
+# nested containers: the kernel hardening of base stays off here.
+[security]
+reduce_kernel_surface = false

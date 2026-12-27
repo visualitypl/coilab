@@ -97,8 +97,10 @@ Unattended tasks (headless `claude -p`, no questions asked):
 
 GitHub from the Mac (when containers have no key: the worker commits, you send):
   cl fetch <name>                     git fetch origin in the project, on the Mac
-  cl push <name> [<branch>]           push a feature branch (default: the current one);
-                                      never a protected branch, never forced
+  cl push <name> [<branch>] [--ci]    push a feature branch (default: the current one);
+                                      never a protected branch, never forced. A branch
+                                      that changes .github/ (what GitHub runs, with the
+                                      repository's secrets) is pushed only with --ci
 
 A project runs either a session or a task at a time; both use its one container.
 EOF
@@ -202,13 +204,27 @@ read_text() {   # args, or stdin for "-"
 # launch, so existing projects get a later addition too. Untracked files
 # only: a file already committed stays tracked until the project removes it.
 GIT_EXCLUDES=".codex/ thoughts/"
+# The worker writes .git, so a link in place of .git, info or exclude would
+# send these lines to some other file on the Mac: only real folders are
+# used, and the file is replaced by a new one (a rename), never written
+# through.
 git_excludes() {
-  local ws x; ws="$(workspace "$1")"
-  [ -d "$ws/.git/info" ] || return 0
+  local ws f x cur="" new tmp; ws="$(workspace "$1")"; f="$ws/.git/info/exclude"
+  [ -d "$ws/.git/info" ] && [ ! -L "$ws/.git" ] && [ ! -L "$ws/.git/info" ] || return 0
+  if [ -f "$f" ] && [ ! -L "$f" ]; then cur="$(cat "$f")"; elif [ -e "$f" ] && [ ! -L "$f" ]; then return 0; fi
+  new="$cur"
   for x in $GIT_EXCLUDES; do
-    grep -qsx "$x" "$ws/.git/info/exclude" || printf '%s\n' "$x" >> "$ws/.git/info/exclude"
+    printf '%s\n' "$new" | grep -qx -- "$x" || new="${new:+$new
+}$x"
   done
+  if [ "$new" = "$cur" ] && [ ! -L "$f" ]; then return 0; fi
+  tmp="$(mktemp "$ws/.git/info/exclude.XXXXXX")" || return 0
+  printf '%s\n' "$new" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$f"
 }
+# Text a worker wrote, on its way to a terminal or to the hub: without
+# control characters other than tab and newline (an escape sequence can
+# retitle a window, move the cursor over what was printed, or more).
+plain_text() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
 
 coi_in() {      # coi in the project's folder (its workspace), with its profile
   local name="$1"; shift
@@ -731,7 +747,7 @@ cmd_log() {
       | (map(.prompt) | indices(true)) as $starts
       | (if ($starts | length) > $n then $starts[-$n] else 0 end) as $from
       | .[$from:][]
-      | (if .role == "user" then "### you" else "### worker" end) + "\n" + .text + "\n"' ||
+      | (if .role == "user" then "### you" else "### worker" end) + "\n" + .text + "\n"' | plain_text ||
     die "no transcript of a session in '$name' yet."
 }
 
@@ -832,7 +848,9 @@ cmd_policy() {
   [ -z "$action" ] || return 0
   # What the gateway refused this project in the last day, most frequent first.
   [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null </dev/null)" = Running ] || return 0
-  tmp="$(vm sudo -n journalctl -u coilab-gateway.service -o cat --since=-24h 2>/dev/null |
+  local journal
+  journal="$(vm sudo -n journalctl -u coilab-gateway.service -o cat --since=-24h 2>/dev/null || true)"
+  tmp="$(printf '%s\n' "$journal" |
     jq -rR --arg p "$name" 'fromjson? | select(.project == $p and .allowed == false and .host != null)
       | "\(.host):\(.port)  (\(.reason))"' 2>/dev/null | sort | uniq -c | sort -rn | head -15 || true)"
   if [ -n "$tmp" ]; then
@@ -840,6 +858,15 @@ cmd_policy() {
     printf '%s\n' "$tmp" | sed -e 's/^/  /' -e '/ api\.anthropic\.com:443 /s/$/  <- on purpose: Claude goes through the gateway (closed.hosts)/'
   else
     echo "  nothing refused in the last 24 hours."
+  fi
+  # Requests to Anthropic for a path that isn't passed on (the same list for
+  # every project: coi/gateway/anthropic.paths).
+  tmp="$(printf '%s\n' "$journal" |
+    jq -rR --arg p "$name" 'fromjson? | select(.project == $p and .allowed == false and .kind == "anthropic" and .path != null)
+      | "\(.method) \(.path)"' 2>/dev/null | sort | uniq -c | sort -rn | head -15 || true)"
+  if [ -n "$tmp" ]; then
+    echo "  Anthropic paths refused in the last 24 hours (coi/gateway/anthropic.paths):"
+    printf '%s\n' "$tmp" | sed -e 's/^/  /'
   fi
 }
 
@@ -967,7 +994,7 @@ cmd_fetch() {
 }
 
 cmd_push() {
-  local name="$1" branch="${2:-}" default ahead
+  local name="$1" branch="${2:-}" ci="${3:-}" default ahead base changed
   need_project "$name"
   [ -d "$(workspace "$name")/.git" ] || die "'$name' isn't a git repository."
   [ -n "$branch" ] || branch="$(hostgit "$name" symbolic-ref --quiet --short HEAD)" ||
@@ -980,6 +1007,32 @@ cmd_push() {
   if [ "$branch" = "$default" ] || protected_branches | grep -qx -- "$branch"; then
     die "'$branch' is a protected branch; cl push sends feature branches only." \
         "Push it yourself, in your own terminal, if you mean to."
+  fi
+  # .github/ decides what GitHub runs for this repository, and with which
+  # secrets, as soon as the branch arrives (workflows, their actions). A
+  # push that changes it waits for --ci: someone looked at the change.
+  # Compared with what origin has of this branch, or with where the branch
+  # left the default one; with neither, everything under .github/ counts.
+  if hostgit "$name" rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null 2>&1; then
+    base="refs/remotes/origin/$branch"
+  elif [ -n "$default" ]; then
+    base="$(hostgit "$name" merge-base "refs/remotes/origin/$default" "refs/heads/$branch" 2>/dev/null || true)"
+  else
+    base=""
+  fi
+  if [ -n "$base" ]; then
+    changed="$(hostgit "$name" diff --name-only --no-ext-diff --no-textconv --no-renames \
+      "$base" "refs/heads/$branch" -- .github | plain_text)" ||
+      die "couldn't compare '$branch' with what origin has; not pushed."
+  else
+    changed="$(hostgit "$name" ls-tree -r --name-only "refs/heads/$branch" -- .github | plain_text)" ||
+      die "couldn't list the files of '$branch'; not pushed."
+  fi
+  if [ -n "$changed" ] && [ "$ci" != yes ]; then
+    die "'$branch' changes what GitHub runs for this repository; not pushed. The files:" \
+        "$(printf '%s\n' "$changed" | head -10 | tr '\n' ' ')" \
+        "Read the change first (a workflow runs with the repository's secrets), then:" \
+        "  cl push $name $branch --ci"
   fi
   ahead="$(hostgit "$name" rev-list --count "refs/heads/$branch" --not --remotes=origin 2>/dev/null || echo '?')"
   echo "Pushing $branch ($ahead new commit(s)) to $(hostgit "$name" remote get-url origin). No force." >&2
@@ -1006,9 +1059,9 @@ cmd_result() {
   local dir="$STATE/runs" id="${1:-}"
   [ -n "$id" ] && [ -f "$dir/$id.prompt" ] || die "no run '$id' (cl runs lists them)."
   if [ ! -f "$dir/$id.exit" ]; then echo "(still running)"; fi
-  cat "$dir/$id.out" 2>/dev/null || true
+  [ ! -f "$dir/$id.out" ] || plain_text < "$dir/$id.out"
   if [ -f "$dir/$id.exit" ] && [ "$(cat "$dir/$id.exit")" != 0 ]; then
-    echo "--- coi log ($dir/$id.log), last lines:"; tail -20 "$dir/$id.log"
+    echo "--- coi log ($dir/$id.log), last lines:"; tail -20 "$dir/$id.log" | plain_text
   fi
 }
 
@@ -1061,7 +1114,17 @@ case "$cmd" in
   fetch)
     [ $# -eq 1 ] || die "usage: cl fetch <name>"; cmd_fetch "$1" ;;
   push)
-    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl push <name> [<branch>]"; cmd_push "$@" ;;
+    usage_push="usage: cl push <name> [<branch>] [--ci]"
+    name="" branch="" ci=""
+    for a in "$@"; do
+      case "$a" in
+        --ci) ci=yes ;;
+        -*) die "$usage_push" ;;
+        *) if [ -z "$name" ]; then name="$a"; elif [ -z "$branch" ]; then branch="$a"; else die "$usage_push"; fi ;;
+      esac
+    done
+    [ -n "$name" ] || die "$usage_push"
+    cmd_push "$name" "$branch" "$ci" ;;
   private)
     [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: cl private <name> [on|off]"; cmd_private "$@" ;;
   policy) cmd_policy "$@" ;;

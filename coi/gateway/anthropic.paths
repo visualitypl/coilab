@@ -1,0 +1,15 @@
+# The paths of api.anthropic.com a container's request may name. The gateway
+# sends such a request on with the Claude token (coilab-gateway.py); any
+# other path gets 403 and a line in the log (`cl policy <project>` shows
+# them). The same list for every project, read on every request. One path
+# per line, exactly as it is requested, without the query string.
+#
+# Kept to what Claude Code needs to work: the token would open every other
+# endpoint of the account too.
+
+# The conversation itself, and its token counts
+/v1/messages
+/v1/messages/count_tokens
+
+# Claude Code's connection check when it starts
+/api/hello

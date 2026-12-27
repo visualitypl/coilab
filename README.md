@@ -166,8 +166,15 @@ Before the first run, look at what you may want to change:
 - `home/.claude/settings.json`: Claude Code settings coi has no option for,
   for every container: dark theme, auto-compact off, `ruby-lsp`, and
   `rpi-v2` from Visuality's plugin marketplace (research, plan, implement;
-  a port of hoblin's rpi 2.1.0), pinned to a release tag. Change them to
-  your own taste.
+  a port of hoblin's rpi 2.1.0), pinned to a commit (the release's; a tag
+  can be moved). Change them to your own taste. A project's very first
+  session has no marketplace plugins yet: Claude Code installs them at the
+  container's second session.
+- `coi/profiles/base/config.toml`: a `base` project gets less of the VM's
+  kernel (`reduce_kernel_surface`: no Docker in the container, and the
+  system calls behind most container escapes are refused). The stack
+  profiles keep Docker. A `base` project that needs Docker: turn the
+  setting off there, or give the project a stack profile.
 - `lima.yaml`: the VM (`setup.sh` sizes CPU and memory from the Mac and
   asks for the disk).
 
@@ -182,14 +189,14 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | `setup.sh` | Sets up or repairs the VM, coi, the images and 1Password's SSH agent; pins the coi version |
 | `bin/coilab` | The `coilab` command (`cl`): projects, sessions and tasks (see "Working with the hub") |
 | `mac/coilab.sh` | Loaded from `~/.zshrc`: `coilab` on PATH, the `cl` alias, and the `coi` command, which runs coi in the VM in the current folder |
-| `.claude/settings.json` | The hub's permissions (`coilab` without prompts, but it asks before widening a project's network; no access to `projects/`, the Claude token or `home/secrets/`) and the hook that shows `cl status` when a hub starts |
+| `.claude/settings.json` | The hub's permissions (`coilab` without prompts, but it asks before widening a project's network, before a push that changes `.github/` and before it edits the sandbox itself: `bin/`, `coi/`, `home/`, `mac/`, `setup.sh`, `lima.yaml`, its own settings; no access to `projects/`, the Claude token or `home/secrets/`, and no edits in `state/`) and the hook that shows `cl status` when a hub starts |
 | `state/`, `hub/`, `projects/` | Not in git: coilab's profiles, network policies, owners and task logs; the hub's prompt templates and screenshots; the projects |
 | `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, 1Password agent socket, `COI_CONFIG`, `SSH_AUTH_SOCK` |
 | `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, no network and the gateway's address in containers, model and effort, protected branches, SSH agent forwarding, monitoring, secret masks |
-| `coi/gateway/` | The gateway, run in the VM by two services `setup.sh` installs: `coilab-gateway.py` (one socket per project, the allowed hosts), `Caddyfile` and `anthropic-proxy.sh` (Claude's requests, with the token), `closed.hosts` (what a closed project may reach) |
+| `coi/gateway/` | The gateway, run in the VM by two services `setup.sh` installs: `coilab-gateway.py` (one socket per project, the allowed hosts), `Caddyfile` and `anthropic-proxy.sh` (Claude's requests, with the token), `anthropic.paths` (the paths of Anthropic's API that go on), `closed.hosts` (what a closed project may reach) |
 | `coi/profiles/base/` | `coi-base` image (coi-default + jq + standalone pnpm + GitHub host keys + git SSH wrapper + Claude status line + the gateway relay + a headless Chromium with `coi-screenshot`, and a matching chromedriver so Selenium works on arm64) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
 | `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, MongoDB, Redis, memcached, libvips, overmind; port 3000 and 4 pool ports |
 | `coi/profiles/node/` | `coi-node` image: Node from coi-base, nothing added; ports 3000 and 5173 |
@@ -240,7 +247,10 @@ can't pass for another one.
 - **Claude.** Claude's requests go to the gateway, which adds the Claude
   token and sends them on to Anthropic. The container holds a placeholder,
   so an agent can neither read the token nor send it anywhere, and it can't
-  talk to Anthropic with someone else's account.
+  talk to Anthropic with someone else's account. Only the paths Claude Code
+  needs go on (`coi/gateway/anthropic.paths`: the conversation and its
+  token counts); the token would open the account's other endpoints too.
+  Every request is checked and logged, one per connection.
 - **Everything else** (git, package managers, curl) uses the same socket as
   an HTTP proxy (`HTTPS_PROXY` and `HTTP_PROXY` are set in every container)
   and gets through only to the hosts on the project's list:
@@ -282,6 +292,13 @@ What this doesn't do:
   project's files out that way. What the list stops is everything else:
   arbitrary servers, paste sites, a tunnel to the Anthropic API with another
   account. A sealed project has none of those hosts.
+- Anthropic's API can itself reach out for a request: fetch a page, connect
+  to a remote MCP server (tools that run on Anthropic's side, like
+  WebSearch). The gateway doesn't read request bodies, so it can't refuse
+  those. A plain request from a container is turned down by Anthropic (the
+  token is for Claude Code); whether one made to look like Claude Code's
+  gets through wasn't tested. Treat it as a possible way out of a closed or
+  sealed project.
 - Claude Code's WebFetch works only in an open project: it first asks
   `api.anthropic.com` about the page's domain, directly, and a closed
   project has no tunnel to it on purpose. WebSearch works everywhere (it
@@ -365,7 +382,13 @@ containers get no key at all. Workers commit, and GitHub is reached from the
 Mac only: `cl fetch <project>` and `cl push <project> [<branch>]` (or the
 hub, with the same commands) run git in the project's folder with your own
 SSH setup. `cl push` sends feature branches only, never forced, and runs
-nothing from the repository (no hooks). It also works later; to
+nothing from the repository (no hooks). A branch that changes `.github/`
+(workflows and their actions: what GitHub runs for the repository, with its
+secrets, as soon as the branch arrives) is refused with the list of files;
+`cl push <project> <branch> --ci` sends it once you've read the change.
+That covers the workflow files only: code a workflow already runs on a push
+(tests, build scripts) runs as the worker wrote it, so keep secrets out of
+workflows that run on feature branches. It also works later; to
 switch to 1Password afterwards, `rm ~/.ssh/coi-agent.sock && ./setup.sh`.
 
 To keep your approval on every fetch and push in this mode, keep your own
@@ -409,14 +432,15 @@ limactl shell coi
 changes are applied with `limactl edit coi` (see `CLAUDE.md`).
 
 In the VM, install coi from a release tag (the version is `COI_VERSION` in
-`setup.sh`) and check the binary against `checksums.txt` (the installer does
-too since v0.19; `setup.sh` keeps its own check):
+`setup.sh`). `setup.sh` records the sha256 of that version's installer and
+binary next to it (`COI_INSTALL_SHA256`, `COI_SHA256`), so a tag or release
+changed later isn't installed; check both the same way:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/coipond/coi/v0.20.0/install.sh -o install.sh
+sha256sum install.sh                          # must be COI_INSTALL_SHA256 in setup.sh
 NONINTERACTIVE=1 COI_ASSUME_YES=1 VERSION=v0.20.0 bash install.sh
-curl -fsSL https://github.com/coipond/coi/releases/download/v0.20.0/checksums.txt | grep coi-linux-arm64
-sha256sum /usr/local/bin/coi                  # must match
+sha256sum /usr/local/bin/coi                  # must be COI_SHA256 in setup.sh
 ```
 
 If the installer can't finish Incus init (seen on a fresh Lima VM: "Failed to
@@ -616,6 +640,8 @@ notes. Nothing in the repo root is seeded into containers.
 
 To upgrade coi, change `COI_VERSION` in `setup.sh` after reading the
 [CHANGELOG](https://github.com/coipond/coi/blob/master/CHANGELOG.md),
+replace `COI_INSTALL_SHA256` (sha256 of `install.sh` at the new tag) and
+`COI_SHA256` (the `coi-linux-arm64` line of the release's `checksums.txt`),
 and re-run it. It installs and checks the new binary and rebuilds every
 image it finds, resuming after an interruption (it rebuilds them too when a
 profile's `build.sh` changes). Existing containers keep

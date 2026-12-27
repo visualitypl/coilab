@@ -162,7 +162,17 @@ one unprivileged system container per project (systemd, own services).
   `claude -p` (`coi run --prompt`, `coilab task`) installed nothing, so a
   task in a container that never had a session has no marketplace plugins.
   A github marketplace `source` takes `"ref"` (branch, tag or full commit);
-  `rpi-v2@visuality` is pinned to a release tag of visualitypl/visuality-marketplace.
+  `rpi-v2@visuality` is pinned to a commit of visualitypl/visuality-marketplace
+  (the full SHA in `ref`, Claude Code 2.1.324 or later; a tag can be moved).
+  A new plugin release means a new SHA in `home/.claude/settings.json`.
+  Checked again 2026-12-27 (Claude Code 2.1.358, closed network, fresh
+  `base` containers): the first session only clones the marketplaces, and
+  `installed_plugins.json` stays empty for at least six minutes; the
+  plugins are there within a minute of the container's second session.
+  The same with the tag and with the commit, with and without the kernel
+  hardening of `base`. So a project's very first session has no
+  marketplace plugins; `claude plugin install <name>@<marketplace>` in
+  that session installs one at once.
 - **Not present**: the Mac's auto-memory, personal skills, plugins beyond the
   ones in `home/.claude/settings.json`, MCP servers, claude.ai connectors
   (`disableClaudeAiConnectors`), statusline, Remote Control. Anthropic's
@@ -404,6 +414,29 @@ What the two prototype entries above found, built in:
   `/etc/coilab-gateway/policies/`, looked for every 2 s). Decisions go to
   the journal as JSON lines; `coilab policy <name>` reads the refusals from
   there. Nothing listens on the network.
+- **Requests to Anthropic** (origin form, `POST /v1/messages`): the gateway
+  sends one on only when its path is in `coi/gateway/anthropic.paths`
+  (read on every request; no file: none), and makes it the only request of
+  its connection (`Connection: close`), so the next one is checked and
+  logged too. Before that it read only the first request of a connection
+  and spliced the rest, so a later one could name any path and left no log
+  line. A request line or header that ends in a bare LF is refused: Go's
+  HTTP server (Caddy) would split lines there, this script wouldn't.
+  Verified 2026-12-27 (Claude Code 2.1.358): an interactive session with a
+  tool call and a WebSearch works, every request is `POST /v1/messages`
+  (six for that exchange, each logged), and nothing else was asked for
+  through `ANTHROPIC_BASE_URL`; `/api/hello` and
+  `/v1/messages/count_tokens` are on the list for the calls seen in the
+  prototype and for token counts.
+- **Not checked: what a request asks Anthropic to do.** The API has tools
+  that run on Anthropic's side and reach out (web fetch, the MCP connector
+  with a server URL in the request), and the gateway doesn't read bodies.
+  A plain `curl` to `/v1/messages` from a container, with the OAuth beta
+  header, got `429 rate_limit_error`, with or without those tools: the
+  token serves Claude Code's requests only. A request dressed as Claude
+  Code's wasn't tried. Closing it would mean reading each request's JSON in
+  the gateway and refusing `mcp_servers` and server tools other than web
+  search.
 - **In `coi/config.toml`**: no network (`allowlist`, one entry that routes
   nowhere), `ANTHROPIC_BASE_URL` and the proxy variables in
   `[defaults.environment]`, a placeholder for `CLAUDE_CODE_OAUTH_TOKEN`.
@@ -447,6 +480,23 @@ What the two prototype entries above found, built in:
 - The monitor: nothing from the gateway's traffic (loopback). Two false
   alarms met on the way are upstream questions 29 and 31.
 
+## Less kernel for base projects (2026-12-27)
+
+`coi/profiles/base/config.toml` sets `[security] reduce_kernel_surface =
+true`; the stack profiles set it back to `false` (a profile's `[security]`
+merges over its parent's, `internal/config/merge.go`). coi then leaves
+`security.nesting` and the mknod/setxattr interception off (no Docker in
+the container) and sets `security.syscalls.deny` for io_uring, bpf,
+userfaultfd and the keyring calls, each with `errno 1`
+(`internal/container/hardening.go`). An existing container gets it at its
+next start ("Reconciled docker/kernel-hardening settings to the current
+config"). Checked in a reused `base` container: Claude Code, node,
+python, `sudo apt-get update`, `coi-screenshot` (Chromium), `git clone`
+and `npm view` work; `coi shell` reports "Docker unavailable". The one
+failed unit, `console-getty.service`, fails without the setting too.
+A base project that needs Docker: give it a profile that turns the setting
+off, or move it to a stack profile.
+
 ## Git on the Mac in a worker's repository (2026-12-27)
 
 `coilab status`, `fetch` and `push` run git on the Mac in a repository the
@@ -482,8 +532,11 @@ or git inside the container.
 
 ## Installation (what `setup.sh` handles)
 
-- coi via `install.sh` from the tag in `COI_VERSION`. The installer doesn't
-  check `checksums.txt`, so `setup.sh` compares the binary's sha256 itself.
+- coi via `install.sh` from the tag in `COI_VERSION`. `setup.sh` records
+  the sha256 of that installer and of the binary (`COI_INSTALL_SHA256`,
+  `COI_SHA256`): the installer runs only when it matches, and the binary is
+  compared on every run. A tag and a release can be changed after the fact,
+  and `checksums.txt` comes from the same release as the binary.
 - The installer doesn't finish Incus init on a fresh Lima VM (seen
   2026-09-29 and 2026-10-09). `setup.sh` adds the `incusbr0` network
   (`10.166.11.1/24`), the root disk on `btrfs-pool` and nic `eth0`.

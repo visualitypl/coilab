@@ -3,12 +3,16 @@
     "allow": ["Bash(coilab *)", "Bash(bin/coilab *)", "Edit(./hub/**)"],
     "ask": [
       "Bash(coilab policy * open*)", "Bash(coilab policy * allow*)", "Bash(coilab policy * closed*)",
-      "Bash(bin/coilab policy * open*)", "Bash(bin/coilab policy * allow*)", "Bash(bin/coilab policy * closed*)"
+      "Bash(bin/coilab policy * open*)", "Bash(bin/coilab policy * allow*)", "Bash(bin/coilab policy * closed*)",
+      "Bash(coilab push *--ci*)", "Bash(bin/coilab push *--ci*)",
+      "Edit(./bin/**)", "Edit(./coi/**)", "Edit(./home/**)", "Edit(./mac/**)", "Edit(./.claude/**)",
+      "Edit(./setup.sh)", "Edit(./lima.yaml)", "Edit(./github-access.sh)"
     ],
     "deny": [
       "Read(./projects/**)", "Edit(./projects/**)",
       "Read(./home/.claude-oauth-token)", "Edit(./home/.claude-oauth-token)",
-      "Read(./home/secrets/**)", "Edit(./home/secrets/**)"
+      "Read(./home/secrets/**)", "Edit(./home/secrets/**)",
+      "Edit(./state/**)"
     ]
   },
   "hooks": {
