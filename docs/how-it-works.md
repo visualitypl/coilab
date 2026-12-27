@@ -447,18 +447,26 @@ What the two prototype entries above found, built in:
   `web_search` server tool, so a normal session is unaffected (verified: a
   `web_search` request and a real headless task still work; `web_fetch` and
   `mcp_servers` get 403).
-- **Not checked: the host name inside a tunnel.** The gateway allows a
-  `CONNECT` by the name in it and then passes bytes; it doesn't read the
-  TLS hello. Checked 2026-12-27 in a closed smoke project: `curl
-  --connect-to www.cloudflare.com:443:registry.npmjs.org:443
+- **Checked: the host name inside a tunnel.** The gateway used to allow a
+  `CONNECT` by the name in it and then pass bytes without reading the TLS
+  hello. Found 2026-12-27 in a closed smoke project: `curl --connect-to
+  www.cloudflare.com:443:registry.npmjs.org:443
   https://www.cloudflare.com/cdn-cgi/trace` answered (`h=www.cloudflare.com`)
-  through the tunnel the list allows for `registry.npmjs.org`, while the
-  same URL asked for directly was refused. So a closed project reaches any
+  through the tunnel the list allows for `registry.npmjs.org`, while the same
+  URL asked for directly was refused — so a closed project could reach any
   site served from the same CDN addresses as a host on its list (Cloudflare
-  for npm; Fastly for RubyGems, PyPI and GitHub's content hosts). Closing it
-  means reading the hello's server name in the gateway, requiring it to be
-  the `CONNECT` host, and refusing an encrypted hello (ECH), which Chromium
-  sends on every connection; not built. A sealed project has no tunnels.
+  for npm; Fastly for RubyGems, PyPI and GitHub's content hosts). Now, for a
+  `CONNECT` to port 443 that a specific host (not `*`) allowed, the gateway
+  reads the ClientHello, requires its SNI to be the `CONNECT` host, and
+  refuses an encrypted hello (ECH), which hides the name. The same `curl`
+  attack now fails (`TLS connect error ... unexpected eof`) while npm, PyPI,
+  RubyGems and GitHub over HTTPS and `pip download` keep working (SNI equals
+  the host). Skipped for `*` (open: any name is allowed, so Chromium's ECH is
+  untouched there) and for ports other than 443 (git over SSH on 22). ECH on
+  443 in a closed project is refused: no project here drives Chromium at an
+  external host over a closed tunnel (coi-screenshot and system tests use
+  `localhost`, which is loopback, not the gateway). A sealed project has no
+  tunnels.
 - **In `coi/config.toml`**: no network (`allowlist`, one entry that routes
   nowhere), `ANTHROPIC_BASE_URL` and the proxy variables in
   `[defaults.environment]`, a placeholder for `CLAUDE_CODE_OAUTH_TOKEN`.

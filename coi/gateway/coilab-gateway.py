@@ -14,7 +14,12 @@ request, one destination per line:
     *                       any public host, port 443 (logged)
 
 Requests:
-- CONNECT host:port        a tunnel, when the policy allows it
+- CONNECT host:port        a tunnel, when the policy allows it. On port 443
+                           allowed by a specific host (not "*"), the
+                           ClientHello's SNI must be that host and an
+                           encrypted hello (ECH) is refused, so a tunnel to an
+                           allowed host can't reach another site at the same
+                           CDN address.
 - GET http://host/...      plain HTTP, when the policy allows host:80
 - POST /v1/messages ...    a request in origin form goes to the Anthropic
                            proxy (--anthropic-socket), which sets the token,
@@ -48,6 +53,8 @@ HEAD_TIMEOUT = 20         # seconds to send them
 CONNECT_TIMEOUT = 15
 MAX_BODY = 32 * 1024 * 1024  # a request body read to inspect; Anthropic's own cap
 BODY_TIMEOUT = 30            # seconds to send it
+MAX_HELLO = 16384            # a TLS ClientHello read to check its SNI (one record)
+HELLO_TIMEOUT = 10           # seconds to send it
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A host name or an IPv4 address, nothing else: what a container sends ends up
 # in the log, which people and the hub read.
@@ -136,6 +143,59 @@ def parse_headers(rest):
         if sep:
             headers[name.strip().lower().decode("latin-1")] = value.strip().decode("latin-1")
     return headers
+
+
+def client_hello_sni(data):
+    """(sni, ech) from a TLS ClientHello in `data`.
+
+    sni is the server_name (lowercased str) or None; ech is True when an
+    encrypted_client_hello extension is present, which hides the real name.
+    (None, False) when the bytes aren't a parseable ClientHello. Only reads;
+    bounds-checked throughout, so malformed input returns rather than raises.
+    """
+    try:
+        if len(data) < 5 or data[0] != 0x16:   # TLS handshake record
+            return None, False
+        hs = bytearray()
+        i = 0
+        while i + 5 <= len(data) and data[i] == 0x16:
+            rlen = (data[i + 3] << 8) | data[i + 4]
+            hs += data[i + 5:i + 5 + rlen]
+            i += 5 + rlen
+        if len(hs) < 4 or hs[0] != 0x01:        # ClientHello handshake message
+            return None, False
+        hlen = (hs[1] << 16) | (hs[2] << 8) | hs[3]
+        body = hs[4:4 + hlen]
+        p = 2 + 32                              # client_version + random
+        if p + 1 > len(body):
+            return None, False
+        p += 1 + body[p]                        # session_id
+        if p + 2 > len(body):
+            return None, False
+        p += 2 + ((body[p] << 8) | body[p + 1])  # cipher_suites
+        if p + 1 > len(body):
+            return None, False
+        p += 1 + body[p]                        # compression_methods
+        if p + 2 > len(body):
+            return None, False
+        ext_total = (body[p] << 8) | body[p + 1]
+        p += 2
+        end = min(p + ext_total, len(body))
+        sni, ech = None, False
+        while p + 4 <= end:
+            etype = (body[p] << 8) | body[p + 1]
+            elen = (body[p + 2] << 8) | body[p + 3]
+            p += 4
+            ext = body[p:p + elen]
+            p += elen
+            if etype == 0x0000 and len(ext) >= 5 and ext[2] == 0x00:  # host_name
+                nlen = (ext[3] << 8) | ext[4]
+                sni = ext[5:5 + nlen].decode("latin-1").lower()
+            elif etype == 0xfe0d:               # encrypted_client_hello (ECH)
+                ech = True
+        return sni, ech
+    except Exception:
+        return None, False
 
 
 class Gateway:
@@ -240,6 +300,36 @@ class Gateway:
             return body, True, None
         return b"", False, None
 
+    def open_wildcard(self, project, port):
+        """Whether the policy allows this port with `*` (an open project). Then
+        any name is already allowed, so the SNI of a tunnel needn't be checked."""
+        try:
+            with open(os.path.join(self.policy_dir, project + ".hosts")) as f:
+                rules = parse_policy(f.read())
+        except OSError:
+            return False
+        return any(pattern == "*" and p == port for pattern, p in rules)
+
+    async def read_client_hello(self, reader):
+        """The client's first TLS record (the ClientHello), or b"" if none
+        arrives. One record is read; a ClientHello far larger than that doesn't
+        occur from the clients here, and a non-handshake first byte is returned
+        so the caller refuses it."""
+        try:
+            header = await asyncio.wait_for(reader.readexactly(5), HELLO_TIMEOUT)
+        except (asyncio.IncompleteReadError, asyncio.TimeoutError):
+            return b""
+        if header[0] != 0x16:
+            return bytes(header)
+        rlen = (header[3] << 8) | header[4]
+        if rlen == 0 or rlen > MAX_HELLO:
+            return bytes(header)
+        try:
+            record = await asyncio.wait_for(reader.readexactly(rlen), HELLO_TIMEOUT)
+        except (asyncio.IncompleteReadError, asyncio.TimeoutError):
+            return b""
+        return bytes(header) + record
+
     async def handle(self, project, reader, writer):
         upstream = None
         try:
@@ -263,12 +353,39 @@ class Gateway:
                 host = host.lower()
                 if not HOST.match(host) or not port.isdigit():
                     return await self.refuse(writer, 400, "bad CONNECT target")
-                upstream, reason = await self.open_upstream(project, host, int(port))
-                self.log(project, kind="connect", host=host, port=int(port), allowed=upstream is not None,
+                port = int(port)
+                upstream, reason = await self.open_upstream(project, host, port)
+                self.log(project, kind="connect", host=host, port=port, allowed=upstream is not None,
                          **({"reason": reason} if reason else {}))
                 if upstream is None:
                     return await self.refuse(writer, 403, f"{host}:{port}: {reason}")
                 writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                # When a specific host (not "*") allowed this TLS tunnel, the
+                # name inside it must be that host: the policy allows a name,
+                # but a connection reaches an address, and allowed hosts share
+                # CDN addresses with the rest of the internet. Read the
+                # ClientHello, require its SNI to be the CONNECT host, and
+                # refuse an encrypted hello (ECH), which hides the real name.
+                # Skipped for "*" (open: any name is allowed anyway) and for
+                # ports other than 443 (no TLS SNI, e.g. git over SSH on 22).
+                if port == 443 and not self.open_wildcard(project, port):
+                    hello = await self.read_client_hello(reader)
+                    sni, ech = client_hello_sni(hello)
+                    if not hello:
+                        bad = "no TLS ClientHello"
+                    elif ech:
+                        bad = "encrypted ClientHello (ECH) hides the server name"
+                    elif sni != host:
+                        bad = "the name inside the tunnel is not the CONNECT host"
+                    else:
+                        bad = None
+                    shown_sni = re.sub(r"[^A-Za-z0-9._-]", "?", sni)[:120] if sni else None
+                    self.log(project, kind="sni", host=host, port=port, allowed=bad is None,
+                             **({"reason": bad} if bad else {}),
+                             **({"sni": shown_sni} if shown_sni else {}))
+                    if bad:
+                        return   # past "200", so no HTTP error: the finally closes both
+                    upstream[1].write(hello)
             elif target.startswith("/"):
                 path = target.split("?", 1)[0]
                 shown = {"method": re.sub(r"[^A-Z]", "?", method)[:16],
