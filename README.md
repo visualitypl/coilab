@@ -170,11 +170,14 @@ Before the first run, look at what you may want to change:
   can be moved). Change them to your own taste. A project's very first
   session has no marketplace plugins yet: Claude Code installs them at the
   container's second session.
-- `coi/profiles/base/config.toml`: a `base` project gets less of the VM's
+- `coi/profiles/base/config.toml`: every project gets less of the VM's
   kernel (`reduce_kernel_surface`: no Docker in the container, and the
-  system calls behind most container escapes are refused). The stack
-  profiles keep Docker. A `base` project that needs Docker: turn the
-  setting off there, or give the project a stack profile.
+  system calls behind most container escapes are refused). `base` and the
+  stack profiles (rails, node, python, rust) all set it; the stacks' normal
+  work — databases, installers, browser tests — doesn't need the removed
+  calls. A project that needs Docker (nested containers, a compose file):
+  give it a separate profile that turns the setting off; none is built yet,
+  since no project needs one.
 - `lima.yaml`: the VM (`setup.sh` sizes CPU and memory from the Mac and
   asks for the disk).
 

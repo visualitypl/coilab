@@ -22,7 +22,8 @@ container = 3000
 name = "vite"                # vite dev server, published as COI_PORT_VITE
 container = 5173
 
-# Code projects may run Docker (compose files, test services), which needs
-# nested containers: the kernel hardening of base stays off here.
+# Hardened like base: nested containers and the io_uring/bpf/userfaultfd/
+# keyring calls are off. No project here runs Docker; one that needs it (and
+# its nested containers) gets a separate profile with the hardening off.
 [security]
-reduce_kernel_surface = false
+reduce_kernel_surface = true

@@ -510,22 +510,33 @@ What the two prototype entries above found, built in:
 - The monitor: nothing from the gateway's traffic (loopback). Two false
   alarms met on the way are upstream questions 29 and 31.
 
-## Less kernel for base projects (2026-12-27)
+## Less kernel for every project (2026-12-27)
 
 `coi/profiles/base/config.toml` sets `[security] reduce_kernel_surface =
-true`; the stack profiles set it back to `false` (a profile's `[security]`
-merges over its parent's, `internal/config/merge.go`). coi then leaves
+true`, and since 2026-12-27 the stack profiles (rails, node, python, rust) do
+too — they no longer merge `false` over it (a profile's `[security]` merges
+over its parent's, `internal/config/merge.go`). coi then leaves
 `security.nesting` and the mknod/setxattr interception off (no Docker in
 the container) and sets `security.syscalls.deny` for io_uring, bpf,
 userfaultfd and the keyring calls, each with `errno 1`
 (`internal/container/hardening.go`). An existing container gets it at its
 next start ("Reconciled docker/kernel-hardening settings to the current
-config"). Checked in a reused `base` container: Claude Code, node,
-python, `sudo apt-get update`, `coi-screenshot` (Chromium), `git clone`
-and `npm view` work; `coi shell` reports "Docker unavailable". The one
-failed unit, `console-getty.service`, fails without the setting too.
-A base project that needs Docker: give it a profile that turns the setting
-off, or move it to a stack profile.
+config"), so the developer's stack containers harden when they're next
+recreated (`coi shutdown`), not before. Checked in a reused `base` container:
+Claude Code, node, python, `sudo apt-get update`, `coi-screenshot`
+(Chromium), `git clone` and `npm view` work; `coi shell` reports "Docker
+unavailable". The one failed unit, `console-getty.service`, fails without the
+setting too. Checked in a `rails` container under the reduced kernel:
+`coi-screenshot` (Chromium → a valid PNG), `systemctl start postgresql
+redis-server`, real postgres DDL/DML, `redis-cli ping`, and `gem install` all
+work — none of the stacks' normal work (databases, installers, browser
+tests) needs the removed calls.
+
+The stacks dropped `false` because no project here runs Docker (the rails
+image has its databases built in). A project that does need Docker — nested
+containers, a compose file, a test service in a container — gets its own
+profile that keeps the hardening off (`reduce_kernel_surface = false`); that
+profile isn't built yet, since nothing needs it.
 
 ## Git on the Mac in a worker's repository (2026-12-27)
 
