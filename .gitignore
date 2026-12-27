@@ -7,5 +7,9 @@ home/.claude-oauth-token
 /state/
 /hub/
 
+# The hub's list of open findings and queued fixes for the sandbox, per
+# machine (CLAUDE.md, "Maintaining the sandbox")
+/ROADMAP.local.md
+
 # Per-project secrets read by env_commands in coi/config.toml
 home/secrets/

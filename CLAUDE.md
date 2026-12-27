@@ -196,6 +196,16 @@ container, gems and DB), so ask first.
 
 ### Rules
 
+- **`ROADMAP.local.md`, when it exists here, is where to look first.** It is
+  a local file (not in git, one per machine) with what is known about the
+  sandbox and not done yet: findings that were verified and not fixed,
+  suspicions that were never tested (with the test that would settle
+  them), fixes waiting for the developer's decision, and what was
+  withdrawn and why. Read it before you review or change the sandbox, and
+  when the developer asks what is next. Nothing in it is ordered until the
+  developer says so. Keep it current: a fixed item moves to "Done" with
+  its commit, a tested suspicion gets its result. No such file: nothing is
+  queued on this machine.
 - **Nothing personal or project-specific goes into `coi/` or `home/`.** Both
   reach every container. That rules out language or style preferences, notes
   about the developer, and client names, infrastructure or secret names.
@@ -232,6 +242,7 @@ container, gems and DB), so ask first.
 | `~/.ssh/coi-agent.sock` | `<VM home>/.ssh/coi-agent.sock` (`SSH_AUTH_SOCK`) | link to the SSH agent containers use: 1Password's (default), `none` (`setup.sh --no-1password`; the hub then pushes with `coilab push`), or another agent set by hand |
 | `~/.config/1Password/ssh/agent.toml` | — | limits 1Password's agent, which every container reaches, to the `coi` vault |
 | `CLAUDE.md`, `README.md`, `docs/`, `.claude/` | — | not visible to the VM or containers |
+| `ROADMAP.local.md` | — | the hub's open findings and queued fixes for the sandbox ("Rules" above); not in git, not visible to the VM or containers |
 
 Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 `limactl shell --workdir <path> coi -- <cmd>`.
