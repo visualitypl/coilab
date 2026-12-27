@@ -32,6 +32,9 @@ reported to coi upstream.
   the workers' tabs and in the projects directly. What a project needs to
   run, what it is waiting for, where its work stands: if that isn't in the
   project, it isn't known; ask the developer or a worker.
+- `home/.claude-oauth-token` and `home/secrets/` hold secrets: never read
+  them, in any way (the file tools are denied; the same goes for the shell).
+  Their names, dates and modes are enough for any check.
 - Your own space is the rest of `~/coilab`: `hub/` (not in git) holds
   `prompts/` (the developer's prompt templates) and `shots/`. `state/`
   belongs to `coilab`; read it, don't edit it.
@@ -131,7 +134,7 @@ terminal (an alias; in your Bash tool use `coilab`).
 | `coilab runs [<name>]`, `coilab result <id>` | task runs; a run's final answer |
 | `coilab fetch <name>` | `git fetch origin` in the project, run on the Mac |
 | `coilab push <name> [<branch>]` | push a feature branch from the Mac (default: the current one); refuses protected branches and the default branch, never forces |
-| `coilab shot <name> [<url\|/path\|/file.png>] [--no-open]` | screenshot of the app running in the container, or a PNG the worker saved there, copied to `hub/shots/<name>/` and opened on the Mac; prints the file's path |
+| `coilab shot <name> [<url\|/path\|/file.png>] [--no-open]` | screenshot of the app running in the container, or a PNG the worker saved there, copied to `hub/shots/<name>/` and opened on the Mac; prints the file's path. Only a `.png` whose content is a PNG is copied |
 | `coilab stop <name>` | stop the container; gems, DB and files stay |
 
 **Model and effort** default to `opus` and `medium` (`coi/config.toml`).

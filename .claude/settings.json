@@ -5,7 +5,11 @@
       "Bash(coilab policy * open*)", "Bash(coilab policy * allow*)",
       "Bash(bin/coilab policy * open*)", "Bash(bin/coilab policy * allow*)"
     ],
-    "deny": ["Read(./projects/**)", "Edit(./projects/**)"]
+    "deny": [
+      "Read(./projects/**)", "Edit(./projects/**)",
+      "Read(./home/.claude-oauth-token)", "Edit(./home/.claude-oauth-token)",
+      "Read(./home/secrets/**)", "Edit(./home/secrets/**)"
+    ]
   },
   "hooks": {
     "SessionStart": [

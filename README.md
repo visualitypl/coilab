@@ -182,7 +182,7 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | `setup.sh` | Sets up or repairs the VM, coi, the images and 1Password's SSH agent; pins the coi version |
 | `bin/coilab` | The `coilab` command (`cl`): projects, sessions and tasks (see "Working with the hub") |
 | `mac/coilab.sh` | Loaded from `~/.zshrc`: `coilab` on PATH, the `cl` alias, and the `coi` command, which runs coi in the VM in the current folder |
-| `.claude/settings.json` | The hub's permissions (`coilab` without prompts, no access to `projects/`) and the hook that shows `cl status` when a hub starts |
+| `.claude/settings.json` | The hub's permissions (`coilab` without prompts, but it asks before widening a project's network; no access to `projects/`, the Claude token or `home/secrets/`) and the hook that shows `cl status` when a hub starts |
 | `state/`, `hub/`, `projects/` | Not in git: coilab's profiles, network policies, owners and task logs; the hub's prompt templates and screenshots; the projects |
 | `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |

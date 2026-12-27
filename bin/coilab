@@ -226,6 +226,8 @@ check_model_effort() {
 secret_names() {
   local f="$LAB/home/secrets/$1.env"
   [ -f "$f" ] || return 0
+  chmod 700 "$LAB/home/secrets" 2>/dev/null || true   # values inside: this user only
+  chmod 600 "$f" 2>/dev/null || true
   sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$f" | sort -u
 }
 # The profile a session or task runs with: one that inherits the project's
@@ -460,7 +462,14 @@ git_summary() {   # $1 project, $2..: colors B D N Y G C
   if is_private "$name"; then
     printf '      %sprivate: commit titles hidden (cl private %s off)%s\n' "$D" "$name" "$N"
   else
-    hostgit "$name" log -3 --format="      $D%h$N %<(90,trunc)%s $D(%cr)$N" 2>/dev/null || true
+    # A worker writes the titles: strip control characters (escape sequences)
+    # before they reach a terminal or the hub. Fields are split on \037.
+    local h t r
+    hostgit "$name" log -3 --format='%h%x1f%<(90,trunc)%s%x1f%cr' 2>/dev/null |
+      LC_ALL=C tr -d '\000-\010\013-\036\177' |
+      while IFS=$'\037' read -r h t r; do
+        printf '      %s%s%s %s %s(%s)%s\n' "$D" "$h" "$N" "$t" "$D" "$r" "$N"
+      done || true
   fi
 }
 
@@ -742,6 +751,9 @@ cmd_shot() {
     *) die "'$name' isn't running: cl start $name, and have the worker start the app." ;;
   esac
   c="$(container "$name")"
+  # The container names the file and holds its content, and `open` hands it
+  # to whatever app its type belongs to: only a .png path made of plain
+  # characters, whose content starts like a PNG, gets that far.
   case "$what" in
     /*.png) remote="$what" ;;
     *)
@@ -752,10 +764,14 @@ cmd_shot() {
         die "the screenshot of '$what' failed; is the app running in the container?"
       } ;;
   esac
+  [[ "$remote" =~ ^/[A-Za-z0-9._/-]+\.png$ ]] ||
+    die "not a .png file in the container (letters, digits, . _ - / in its path): '$(printf '%s' "$remote" | LC_ALL=C tr -cd 'A-Za-z0-9._/ -' | cut -c1-120)'."
   dir="$LAB/hub/shots/$name"; mkdir -p "$dir"
   file="$dir/$(date +%Y%m%d-%H%M%S)-$(basename "$remote")"
   vm incus exec "$c" -- cat "$remote" > "$file" && [ -s "$file" ] ||
     { rm -f "$file"; die "no file $remote in the container."; }
+  [ "$(head -c 8 "$file" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] ||
+    { rm -f "$file"; die "$remote in the container isn't a PNG image; not copied, not opened."; }
   if $open_it; then open "$file" >/dev/null 2>&1 || true; fi
   echo "$file"
 }
