@@ -272,6 +272,55 @@ google-chrome --version
 coi-selenium-manager --browser chrome
 # <<< selenium
 
+# >>> gateway
+# A container has no network (coi/config.toml). Its way out is the coilab
+# gateway's Unix socket, which coi forwards to /run/coilab-gateway.sock. This
+# relay (systemd's own proxy, started on the first connection) exposes it on
+# 127.0.0.1:8377, where ANTHROPIC_BASE_URL and HTTP(S)_PROXY point. A drop-in
+# pulls the socket unit in instead of `systemctl enable`, so the same plain
+# files can be pushed into a container made from an older image (bin/coilab,
+# gateway_relay; keep the two in step).
+cat > /etc/systemd/system/coilab-gateway.socket <<'UNIT'
+[Unit]
+Description=coilab gateway relay (127.0.0.1:8377)
+
+[Socket]
+ListenStream=127.0.0.1:8377
+UNIT
+cat > /etc/systemd/system/coilab-gateway.service <<'UNIT'
+[Unit]
+Description=coilab gateway relay
+Requires=coilab-gateway.socket
+After=coilab-gateway.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd /run/coilab-gateway.sock
+UNIT
+mkdir -p /etc/systemd/system/sockets.target.d
+printf '[Unit]\nWants=coilab-gateway.socket\n' > /etc/systemd/system/sockets.target.d/coilab-gateway.conf
+# sudo drops the proxy variables, and `sudo apt-get install` needs them.
+# (Not an apt setting: that would send this build's own apt to the relay.)
+printf 'Defaults env_keep += "http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY"\n' \
+  > /etc/sudoers.d/coilab-gateway
+chmod 440 /etc/sudoers.d/coilab-gateway
+visudo -c -q -f /etc/sudoers.d/coilab-gateway
+# git over SSH (a key from the forwarded agent) leaves through the gateway
+# too; closed.hosts allows github.com:22.
+apt-get install -y -qq netcat-openbsd
+mkdir -p /etc/ssh/ssh_config.d
+cat > /etc/ssh/ssh_config.d/coilab-gateway.conf <<'CONF'
+Host github.com
+    ProxyCommand nc -X connect -x 127.0.0.1:8377 %h %p
+CONF
+# The Docker daemon doesn't read the session's environment. Its registries
+# aren't on the closed list: `cl policy <project> allow` them when needed.
+mkdir -p /etc/systemd/system/docker.service.d
+cat > /etc/systemd/system/docker.service.d/coilab-gateway.conf <<'CONF'
+[Service]
+Environment="HTTP_PROXY=http://127.0.0.1:8377" "HTTPS_PROXY=http://127.0.0.1:8377" "NO_PROXY=localhost,127.0.0.1,::1"
+CONF
+# <<< gateway
+
 # tmux starts a window with the PATH of the client that asked for it, not
 # the session's (new-session -e PATH=... has no effect), so the agent coi
 # starts in tmux ran without the mise shims: no ruby, bundle or project

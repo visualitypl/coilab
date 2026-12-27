@@ -1,0 +1,56 @@
+# What a project with the closed policy (the default) may reach: the hosts
+# that installing dependencies needs. `cl policy <project> allow <host>` adds
+# a host for one project; `cl policy <project> open` allows every public host.
+# Format: coilab-gateway.py. Port 443 unless another is given.
+#
+# Not here on purpose: api.anthropic.com. Claude's requests go through the
+# gateway, which sets the token; a tunnel to it would let a container use
+# any account. Claude Code's WebFetch needs that tunnel, so it works only in
+# an open project.
+
+# GitHub: clone and fetch over HTTPS, release downloads, SSH for a key the
+# container was given (README, "GitHub access")
+github.com
+github.com:22
+codeload.github.com
+*.githubusercontent.com
+
+# npm, pnpm, yarn
+registry.npmjs.org
+registry.yarnpkg.com
+nodejs.org
+
+# RubyGems, Ruby sources
+rubygems.org
+index.rubygems.org
+cache.ruby-lang.org
+
+# PyPI
+pypi.org
+files.pythonhosted.org
+
+# Rust
+crates.io
+index.crates.io
+static.crates.io
+static.rust-lang.org
+
+# mise: tool versions and their signatures
+mise.jdx.dev
+mise-versions.jdx.dev
+tuf-repo-cdn.sigstore.dev
+
+# Playwright's browsers
+cdn.playwright.dev
+playwright.download.prss.microsoft.com
+
+# Ubuntu packages, and the other apt sources of coi's image
+archive.ubuntu.com:80
+security.ubuntu.com:80
+ports.ubuntu.com:80
+download.docker.com
+deb.nodesource.com
+cli.github.com
+
+# Claude Code's own updates
+downloads.claude.ai

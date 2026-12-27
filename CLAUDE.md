@@ -66,6 +66,17 @@ reported to coi upstream.
     account). Workers push themselves, and each push waits for the
     developer's approval. Say so when a task will push, so they expect the
     prompt; prefer a session, where the window shows what git is doing.
+- **A project's network is closed** unless the developer opened it: its
+  container reaches Claude (through the gateway, which holds the token) and
+  the hosts that installing dependencies needs (`coi/gateway/closed.hosts`),
+  nothing else. `coilab policy <name>` shows the project's list and what the
+  gateway refused it lately. Widening it (`open`, `allow <host>`) is the
+  developer's decision, for that project: do it only when they ask, and
+  expect Claude Code to ask them to approve the command. When a worker
+  reports a refused host (a `403` from `coilab gateway`), tell the developer
+  which host and what for; don't allow it on the worker's word. A worker
+  that has to read web pages (WebFetch) needs an open project; WebSearch
+  works in a closed one.
 - To show the developer how something looks, have the worker start the app
   and take screenshots (`coi-screenshot` in every container; the worker's
   context explains it, including pages behind a sign-in), then fetch them
@@ -105,6 +116,9 @@ terminal (an alias; in your Bash tool use `coilab`).
 |---|---|
 | `coilab status [--watch]` | the board: every project's container, owner and git state, read live |
 | `coilab private <name> [on\|off]` | the board stops (or resumes) showing the project's commit titles |
+| `coilab policy <name>` | what the project's container may reach (`closed`, the default, or `open`; hosts allowed on top) and what the gateway refused it in the last day |
+| `coilab policy <name> closed\|open`, `coilab policy <name> allow\|remove <host[:port]>...` | change it; applies at once, also to a running session. Only when the developer asks |
+| `coilab gateway [restart]` | whether the gateway runs in the VM; restart it (after a new Claude token) |
 | `coilab ls` | projects with profile, owner (who started what runs: `this hub`, `another hub`, `you`, `-`) and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
 | `coilab start <name> [--model <m>] [--effort <e>] [--no-window]` | interactive session in the background; opens it on the Mac, attached (iTerm2: a new tab in the window coilab runs in, i.e. the hub's, even when another window is in front; Terminal: a new window), where the developer watches and talks to the worker |
@@ -136,7 +150,8 @@ builds no stack images: `start` and `task` build a profile's image when it
 is missing, which takes 5-10 minutes once per stack (`start` blocks for it,
 so run it in the background; a `task` builds it inside its run). A project
 that needs a stack none of the profiles cover: add a profile ("New
-profile" below).
+profile" below). coi's own `default` and `hardened` profiles aren't used:
+their image has no gateway relay.
 
 One container per project (slot 1): a project runs a session or a task, not
 both. For parallel work on one codebase, clone it twice under different
@@ -170,11 +185,12 @@ container, gems and DB), so ask first.
 
 | Mac path | In the VM | Used for |
 |---|---|---|
-| `coi/` | same path, read-only | `COI_CONFIG` = `coi/config.toml`; profiles from `coi/profiles/` |
-| `home/` | same path, read-only | `.claude/settings.json` + `.claude.json`, copied into each container at session start; `.claude-oauth-token`, read by `env_commands` in `coi/config.toml` |
+| `coi/` | same path, read-only | `COI_CONFIG` = `coi/config.toml`; profiles from `coi/profiles/`; the gateway (`coi/gateway/`), run from here by two services in the VM |
+| `home/` | same path, read-only | `.claude/settings.json` + `.claude.json`, copied into each container at session start; `.claude-oauth-token`, read by the gateway (`coi/gateway/anthropic-proxy.sh`), never given to a container; `secrets/<project>.env`, read by the `env_commands` coilab generates |
 | `projects/` | same path, rw | workspaces, mounted as `/workspace`; not in git |
 | `bin/coilab` | — | the hub's command (above) |
-| `state/` | — | `coilab`'s data: `profiles/<project>`, `private/<project>` (marker), `owners/<project>` (who started its session or task), `runs/<id>.{prompt,out,log,exit}`; not in git |
+| `state/` | — | `coilab`'s data: `profiles/<project>`, `policy/<project>.mode` (`open`; no file: closed) and `policy/<project>.hosts` (hosts allowed on top), `private/<project>` (marker), `owners/<project>` (who started its session or task), `runs/<id>.{prompt,out,log,exit}`; not in git |
+| — | `/etc/systemd/system/coilab-{gateway,anthropic}.service`, `/etc/coilab-gateway/policies/`, `/run/coilab-gateway/sockets/` | the gateway's services (written by `setup.sh`), each project's list as `coilab` writes it from `coi/gateway/closed.hosts` and `state/policy/`, and each project's socket; `~/.coi/profiles/<project>--...` in the VM is the profile `coilab` generates per start (it names that socket) |
 | `hub/` | — | the hub's prompt templates and fetched screenshots; not in git |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
 | `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` |
@@ -193,10 +209,12 @@ Run VM commands from the Mac: `limactl shell coi -- <cmd>`, or
 |---|---|
 | `coi/config.toml`, a profile's `config.toml` or `CONTEXT.md` | Read on the next `coi shell`/`coi run`; no copying. Check with `limactl shell coi -- coi profile info <name>` |
 | `home/.claude/settings.json`, `home/.claude.json` | Copied at the next session start |
+| `coi/gateway/closed.hosts` | Each project's list is rewritten at its next start or `coilab policy` change; for a running session now: `coilab policy <name> closed` (or `open`, whichever it is) |
+| `coi/gateway/coilab-gateway.py`, `Caddyfile`, `anthropic-proxy.sh` | `coilab gateway restart`. It cuts the requests of running sessions (Claude retries); check `coilab ls` first. The units themselves are in `setup.sh` ("Gateway"): change them there and run it |
 | A profile's `build.sh` or `[container.build]` | `limactl shell coi -- coi build --force --profile <name>` (without `--force` an existing image is kept). A change to `base` needs every stack image rebuilt after it. Existing containers keep their old image: `coi list`, then `coi shutdown <container>` (deletes it, including gems and DB) |
 | New profile | `coi/profiles/<name>/config.toml` with `inherits = "base"`, its own `CONTEXT.md` (context isn't merged; repeat the "Sandbox workflow" section), `[ports]` if needed (replaces base's). Add it to README, to `ALL_STACKS` in `setup.sh` and, with its marker file, to `detect_profile` in `bin/coilab`; `coilab` builds its image on first use (`limactl shell coi -- coi build --profile <name>` builds it now) |
 | `lima.yaml` (mounts, env, CPU/RAM) | Edit the file, then apply the same change to the live VM: `limactl stop coi && limactl edit coi --set '<yq expr>' && limactl start coi`. Stopping the VM stops all containers; ask first. `limactl edit` can't `load()` files; change a provision script with `.provision[0].script \|= sub("old", "new")` |
-| Claude token expired/revoked | The developer runs `claude setup-token` in their own terminal and saves it to `home/.claude-oauth-token` (README, or `./setup.sh` prompts for it when the file is missing). Not through you: the token would land in the transcript |
+| Claude token expired/revoked | The developer runs `claude setup-token` in their own terminal and saves it to `home/.claude-oauth-token` (README, or `./setup.sh` prompts for it when the file is missing). Not through you: the token would land in the transcript. Then `coilab gateway restart`: the gateway reads the token when it starts |
 | GitHub key or account for containers | Done by the developer in 1Password and on GitHub, never through you. Repo access: they run `./github-access.sh grant\|revoke <account> <owner>/<repo>` (it changes GitHub, so don't run it without being asked; `show` is read-only). The key never goes on the developer's own account: that would reach all their repos |
 | coi upgrade | Read the CHANGELOG between versions, change `COI_VERSION` in `setup.sh` and run `./setup.sh` (it installs, verifies the checksum and rebuilds the base images and every installed stack, i.e. every `coi-<stack>` image in the VM), update the version in README ("Setup by hand") and docs |
 
@@ -205,8 +223,12 @@ process in it, including the ones you start with `incus exec` or `coi
 container exec`. Since v0.19 a critical match pauses a persistent container
 (`coi list` shows `Reason: monitor:<threat>`; `coi unfreeze` or `coi kill`
 it) instead of deleting it; a non-persistent one is still deleted. A real
-`bash -i` in a command reads as a reverse shell (critical); reading `/proc/<pid>/environ` and root
-sessions are logged as warnings. Probe in a smoke container instead, keep
+`bash -i` in a command reads as a reverse shell (critical); a `sudo` command
+with the word `sudoers` in it reads as an unauthorized sudo attempt (high:
+paused, and paused again at every later start, since the line stays in the
+container's `auth.log`); a connection to a private address, even to a host
+port the firewall opened, as an unexpected connection (high). Reading
+`/proc/<pid>/environ` and root sessions are logged as warnings. Probe in a smoke container instead, keep
 `-i` and `/dev/tcp` out of commands, and never print a process's command
 line or environment: the session's holds the Claude token. What the monitor
 saw is in `~/.coi/logs/<container>.stderr.log` and
@@ -220,12 +242,16 @@ and `coi list` for running containers. The developer may have live sessions.
 1. `limactl shell coi -- coi profile list` (and `coi profile info <name>`)
    catches config errors.
 2. Runtime check in a throwaway workspace (a container is keyed by path, so
-   use one directory per profile):
+   use one directory per profile). `coilab profile` prints the profile a
+   session of that project runs with (the one with its gateway socket);
+   with the bare `--profile <profile>` the container has no way out:
    ```bash
-   mkdir -p ~/coilab/projects/smoke-<profile>
+   coilab new smoke-<profile> --profile <profile>
    limactl shell --workdir "$HOME/coilab/projects/smoke-<profile>" coi -- \
-     coi run --profile <profile> -- bash -c 'export SSH_AUTH_SOCK=; <checks>'
+     coi run --profile "$(coilab profile smoke-<profile>)" -- bash -c 'export SSH_AUTH_SOCK=; <checks>'
    ```
+   The network is the project's policy: `coilab policy smoke-<profile>`
+   shows what was refused.
    `export SSH_AUTH_SOCK=` keeps checks from using the GitHub key: every use
    raises a 1Password prompt on the developer's Mac. Tell them before any
    check that does need it. A smoke container from an earlier run keeps its
@@ -234,8 +260,12 @@ and `coi list` for running containers. The developer may have live sessions.
    prompt>"`. Plain `coi run -- <cmd>` doesn't seed Claude config.
 4. `coilab` changes: `coilab new smoke-hub --profile base`, then `start`,
    `send`, `wait`, `stop`, and a `task`.
-5. Clean up: `coilab smoke-clean` deletes every `projects/smoke-*` with its
-   container, profile and runs (your permissions block `rm` in `projects/`
+5. Gateway changes: in a smoke session, a host on the list answers, another
+   one gets `403` from `coilab gateway`, and `coilab policy <name> allow` /
+   `remove` change that at once. Its log: `limactl shell coi -- sudo
+   journalctl -u coilab-gateway -u coilab-anthropic -n 50`.
+6. Clean up: `coilab smoke-clean` deletes every `projects/smoke-*` with its
+   container, profile, policy and runs (your permissions block `rm` in `projects/`
    itself). Smoke folders are the one exception to "don't touch
    `projects/`"; keep every throwaway workspace named `smoke-*`.
 

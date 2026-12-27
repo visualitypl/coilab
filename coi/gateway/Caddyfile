@@ -1,0 +1,19 @@
+# The Anthropic side of the coilab gateway (coilab-anthropic.service in the
+# VM). Only coilab-gateway.py connects to this socket. Requests go on to
+# Anthropic over TLS with the real Claude token, which the service reads from
+# home/.claude-oauth-token when it starts; whatever credential the container
+# sent is dropped, so a container can neither read the token nor use another
+# account.
+{
+	admin off
+	auto_https off
+}
+http:// {
+	bind unix//run/coilab-anthropic/anthropic.sock
+	reverse_proxy https://api.anthropic.com {
+		header_up Host {upstream_hostport}
+		header_up Authorization "Bearer {env.COILAB_TOKEN}"
+		header_up -X-Api-Key
+		flush_interval -1
+	}
+}

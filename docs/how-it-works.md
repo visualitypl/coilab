@@ -43,7 +43,10 @@ one unprivileged system container per project (systemd, own services).
   - read-only protected paths, plus empty bind-mounts over `secret_paths`
   - copies `settings.json` and `.claude.json` into the container
   - runs `[defaults.env_commands]` in the VM and passes the output as env vars
-    (here: `CLAUDE_CODE_OAUTH_TOKEN`)
+    (here: `CLAUDE_CODE_OAUTH_TOKEN`, a placeholder; the token itself stays
+    with the gateway, see "The gateway")
+  - forwards the project's gateway socket (`[[sockets]]` in the profile
+    `coilab` generates): the container's only way out
   - appends coi's sandbox context and the profile `CONTEXT.md` to `~/.claude/CLAUDE.md`
   - per-container nftables, port proxies, a monitor that auto-pauses/kills
     on suspicious activity
@@ -113,7 +116,10 @@ one unprivileged system container per project (systemd, own services).
 
 - **Files**: a container sees only its `/workspace` (plus masks and
   placeholders). Not `~/coilab`, not other projects, not this configuration.
-- **Network** (`restricted`, the default):
+- **Network** since 2026-12-27: `allowlist` with one entry that routes
+  nowhere, so a container has no network at all; its way out is the gateway
+  (below). What follows describes coi's `restricted` mode, the setting until
+  then:
   - the VM itself (the bridge gateway: `10.166.11.1` where `setup.sh` made
     the network, another address where coi's installer did) accepts only
     DHCP, DNS and a rate-limited ping from a container since v0.17 (#981);
@@ -123,8 +129,9 @@ one unprivileged system container per project (systemd, own services).
     `169.254/16` are rejected
   - IP/ARP anti-spoofing on the veth
   - the internet is open
-- **Shared**: the VM kernel, the same Claude token (env var per container),
-  and the conversation history of all projects in the VM.
+- **Shared**: the VM kernel, the gateway (each project on its own socket;
+  the Claude token is in the gateway's process only), and the conversation
+  history of all projects in the VM.
 
 ## Claude in coi vs Claude on the Mac
 
@@ -245,7 +252,8 @@ one unprivileged system container per project (systemd, own services).
   Keychain died within hours. Claude on the Mac rotated the refresh token, so
   every container started logged out, and a login inside a container isn't
   written back. Now `claude setup-token` (1 year, no rotation) is injected as
-  `CLAUDE_CODE_OAUTH_TOKEN`. Verified with no `.credentials.json` in the
+  `CLAUDE_CODE_OAUTH_TOKEN` (since 2026-12-27 a placeholder: the gateway
+  holds the token). Verified with no `.credentials.json` in the
   container: headless `coi run --prompt` works, and `coi shell` goes straight
   to the prompt after the folder-trust dialog. Claude hides the var from its
   Bash tool, but it's still in `/proc/<pid>/environ` of the `code` user. The
@@ -317,9 +325,9 @@ one unprivileged system container per project (systemd, own services).
   so it was dropped; a ruleset script (`github-grant.sh`) is in git history
   at 0beab66.
 
-- **Gateway prototype: Claude without the token in the container**
-  (2026-12-27, coi v0.20.0, Claude Code 2.1.358; a prototype in a smoke
-  project, not part of the setup). A reverse proxy in the VM (Caddy 2.6
+- **The gateway, first as a prototype: Claude without the token in the
+  container** (2026-12-27, coi v0.20.0, Claude Code 2.1.358; "The gateway"
+  below is what the setup runs now). A reverse proxy in the VM (Caddy 2.6
   from apt) forwards to `https://api.anthropic.com` and sets
   `Authorization: Bearer <token>` itself, reading the token from
   `home/.claude-oauth-token` at start. The container gets
@@ -382,6 +390,54 @@ one unprivileged system container per project (systemd, own services).
     connections aren't checked); "Environment variable scanning detected"
     warnings appear in every project's log.
 
+## The gateway (in the setup since 2026-12-27)
+
+What the two prototype entries above found, built in:
+
+- **In the VM**, two services written by `setup.sh` and run as the VM user
+  from the read-only `coi/` mount: `coilab-anthropic` (Caddy on
+  `/run/coilab-anthropic/anthropic.sock`; `anthropic-proxy.sh` reads the
+  token into its environment at start; Caddy's autosaved config holds the
+  placeholder `{env.COILAB_TOKEN}`, not the value) and `coilab-gateway`
+  (`coilab-gateway.py`: a socket per project in
+  `/run/coilab-gateway/sockets/`, for every `<project>.hosts` in
+  `/etc/coilab-gateway/policies/`, looked for every 2 s). Decisions go to
+  the journal as JSON lines; `coilab policy <name>` reads the refusals from
+  there. Nothing listens on the network.
+- **In `coi/config.toml`**: no network (`allowlist`, one entry that routes
+  nowhere), `ANTHROPIC_BASE_URL` and the proxy variables in
+  `[defaults.environment]`, a placeholder for `CLAUDE_CODE_OAUTH_TOKEN`.
+  The socket is not there: `[[sockets]]` from a profile are appended to the
+  config's (`internal/config/merge.go`), and its host path is per project,
+  so `coilab` puts it in the profile it generates for every start
+  (`~/.coi/profiles/<project>--<profile>--<model>--<effort>`). A session
+  started without that profile reaches nothing. `coi build` always uses
+  open networking for its build container
+  (`internal/image/builder.go`, `EnsureOpenModeRules`) and doesn't apply
+  `[defaults.environment]`, so image builds are unaffected.
+- **In the container**: `coilab-gateway.socket` on `127.0.0.1:8377` and
+  `systemd-socket-proxyd` to `/run/coilab-gateway.sock`, pulled in by a
+  drop-in for `sockets.target` (plain files, no `systemctl enable`), from
+  `coi-base`. `coilab` pushes the same files into a stopped container made
+  from an older image (`incus file push -p`; verified: the next session
+  has the relay, Claude works, nothing else in the container changes).
+  Also from the image: `env_keep` for the proxy variables under `sudo`
+  (`sudo apt-get update` then goes through the gateway), a `ProxyCommand`
+  for `github.com` (`nc -X connect`; `ssh -T git@github.com` reached GitHub
+  through it) and a proxy drop-in for the Docker daemon.
+- **Policies**: `state/policy/<project>.mode` and `.hosts` on the Mac;
+  `coilab` writes `closed.hosts` plus the project's own hosts (plus `*` and
+  `*:80` when open) as the project's list on every start and every `coilab
+  policy` change. The gateway reads the list on every request, so a change
+  reaches a running session at once (verified: allow, remove, open, closed).
+- **Verified end to end** in smoke projects: a container from the new image
+  and one retrofitted, an interactive session, a headless task with
+  `--model haiku --effort low`, a refused host (`403`, in `coilab policy`),
+  and the Mac (`host.lima.internal`) refused under an open policy as "not a
+  public address".
+- The monitor: nothing from the gateway's traffic (loopback). Two false
+  alarms met on the way are upstream questions 29 and 31.
+
 ## Installation (what `setup.sh` handles)
 
 - coi via `install.sh` from the tag in `COI_VERSION`. The installer doesn't
@@ -405,8 +461,10 @@ one unprivileged system container per project (systemd, own services).
   size`: on btrfs it needs quota groups, which slow writes, and the shared
   pool is the bound. Claude Code updates itself in containers (native
   installer; 2.1.318 → 2.1.319 seen), so there's no `pre_launch` update.
-- Images are rebuilt after a coi upgrade; `~/.coi-images-built-with` in the
-  VM records the version, written only once every build has succeeded.
+- Images are rebuilt after a coi upgrade or a change to a profile's
+  `build.sh`; `~/.coi-images-built-with` in the VM records the coi version
+  and a hash of the build scripts, written only once every build has
+  succeeded.
   `coi build` keeps every previous version (`coi-rails-<date>-<time>`, about
   1.5 GB each, stored twice: as a tarball in `/var/lib/incus/images` and in
   the pool). Three versions of six images filled the 67 GB disk during the

@@ -55,6 +55,10 @@ commands if you want to drive things by hand.
 - **Autonomy without the blast radius.** A project's agent can install
   packages, run servers, migrate its database and break its own container;
   it can't read another project, the Mac's files or your keys.
+- **No network of its own, no token.** A container reaches the outside only
+  through a gateway in the VM: Claude's requests get the Claude token added
+  there, so an agent never holds it, and everything else gets through only
+  to the hosts on the project's list. See [Network](#network-the-gateway).
 - **One persistent environment per project.** Gems, node modules and the
   database stay between sessions; stacks (`rails`, `node`, `python`,
   `rust`, or `base` for projects with no code) are images built once.
@@ -80,7 +84,7 @@ coi and Claude Code behaviors it relies on, as verified.
 ~/coilab/            ← this repo; run `claude` here for the hub
 ├── projects/        ← one folder per project (not in git), each its own container
 ├── bin/coilab       ← the hub's command, `cl` in your terminal
-├── coi/, home/      ← what the VM and containers see (read-only)
+├── coi/, home/      ← what the VM sees (read-only): coi's config, the gateway, the Claude token
 └── state/, hub/     ← coilab's task logs, the hub's prompts and screenshots (not in git)
 ```
 
@@ -179,20 +183,21 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | `bin/coilab` | The `coilab` command (`cl`): projects, sessions and tasks (see "Working with the hub") |
 | `mac/coilab.sh` | Loaded from `~/.zshrc`: `coilab` on PATH, the `cl` alias, and the `coi` command, which runs coi in the VM in the current folder |
 | `.claude/settings.json` | The hub's permissions (`coilab` without prompts, no access to `projects/`) and the hook that shows `cl status` when a hub starts |
-| `state/`, `hub/`, `projects/` | Not in git: coilab's profiles, owners and task logs; the hub's prompt templates and screenshots; the projects |
+| `state/`, `hub/`, `projects/` | Not in git: coilab's profiles, network policies, owners and task logs; the hub's prompt templates and screenshots; the projects |
 | `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |
 | `docs/` | How coi works here, verified behaviors, open upstream questions |
 | `lima.yaml` | VM definition: mounts, 1Password agent socket, `COI_CONFIG`, `SSH_AUTH_SOCK` |
-| `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, Claude token, model and effort, protected branches, SSH agent forwarding, monitoring, secret masks |
-| `coi/profiles/base/` | `coi-base` image (coi-default + jq + standalone pnpm + GitHub host keys + git SSH wrapper + Claude status line + a headless Chromium with `coi-screenshot`, and a matching chromedriver so Selenium works on arm64) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
+| `coi/config.toml` | Trusted coi config (`COI_CONFIG`): default profile, no network and the gateway's address in containers, model and effort, protected branches, SSH agent forwarding, monitoring, secret masks |
+| `coi/gateway/` | The gateway, run in the VM by two services `setup.sh` installs: `coilab-gateway.py` (one socket per project, the allowed hosts), `Caddyfile` and `anthropic-proxy.sh` (Claude's requests, with the token), `closed.hosts` (what a closed project may reach) |
+| `coi/profiles/base/` | `coi-base` image (coi-default + jq + standalone pnpm + GitHub host keys + git SSH wrapper + Claude status line + the gateway relay + a headless Chromium with `coi-screenshot`, and a matching chromedriver so Selenium works on arm64) and shared settings (mise PATH, persistence, port pool); every stack image builds on it |
 | `coi/profiles/rails/` | `coi-rails` image: Ruby, PostgreSQL, MongoDB, Redis, memcached, libvips, overmind; port 3000 and 4 pool ports |
 | `coi/profiles/node/` | `coi-node` image: Node from coi-base, nothing added; ports 3000 and 5173 |
 | `coi/profiles/rust/` | `coi-rust` image: stable toolchain via rustup |
 | `coi/profiles/python/` | `coi-python` image: uv; port 8000 |
 | `home/.claude/settings.json` | Claude Code settings seeded into every container (claude.ai connectors off, status line from `coi-base`) |
 | `home/.claude.json` | Onboarding state and folder trust for `/workspace`, seeded into every container |
-| `home/.claude-oauth-token` | Long-lived Claude token, injected as `CLAUDE_CODE_OAUTH_TOKEN`; **not in git** |
+| `home/.claude-oauth-token` | Long-lived Claude token, read by the gateway in the VM and never given to a container; **not in git** |
 
 Stack profiles use `inherits = "base"`. `[environment]` merges, while
 `[ports]` and `context` replace the parent's, so each stack's `CONTEXT.md`
@@ -203,15 +208,19 @@ conventions belong in each project's own `CLAUDE.md`.
 
 ## Claude token
 
-Containers authenticate with a token from `claude setup-token`. It's valid
-for one year and never rotates. Sessions refuse to start until
-`home/.claude-oauth-token` exists. `setup.sh` asks you to paste it. To create
-or replace it by hand, in your own terminal on the Mac:
+Claude in the containers runs on a token from `claude setup-token`. It's
+valid for one year and never rotates. It stays in the VM: the
+[gateway](#network-the-gateway) adds it to Claude's requests, and a container
+gets only a placeholder. The gateway doesn't start until
+`home/.claude-oauth-token` exists, and sessions refuse to start without the
+gateway. `setup.sh` asks you to paste the token. To create or replace it by
+hand, in your own terminal on the Mac:
 
 ```bash
 claude setup-token        # opens the browser, prints the token; copy it
 pbpaste > ~/coilab/home/.claude-oauth-token
 chmod 600 ~/coilab/home/.claude-oauth-token
+cl gateway restart        # the gateway reads the token when it starts
 ```
 
 The file's date (`ls -l home/.claude-oauth-token`, or `./setup.sh`) tells you
@@ -219,6 +228,59 @@ when it was created. Renew it before a year passes, or sooner if it's revoked
 (signing out all sessions, losing the plan seat) or leaked. Don't seed a
 `home/.claude/.credentials.json` copied from the Keychain: its refresh token
 rotates whenever the Mac refreshes, which kills the copy within hours.
+
+## Network: the gateway
+
+A container has no network of its own: no internet, no DNS, no port of the
+VM. Its one way out is a Unix socket of the **gateway**, two services in the
+VM (`coi/gateway/`), which coi forwards into the container. Each project has
+its own socket, so the gateway knows which project is asking and a container
+can't pass for another one.
+
+- **Claude.** Claude's requests go to the gateway, which adds the Claude
+  token and sends them on to Anthropic. The container holds a placeholder,
+  so an agent can neither read the token nor send it anywhere, and it can't
+  talk to Anthropic with someone else's account.
+- **Everything else** (git, package managers, curl) uses the same socket as
+  an HTTP proxy (`HTTPS_PROXY` and `HTTP_PROXY` are set in every container)
+  and gets through only to the hosts on the project's list:
+
+  ```bash
+  cl policy <project>                      # the list, and what was refused in the last day
+  cl policy <project> allow <host>...      # one more host for this project (*.example.com: subdomains)
+  cl policy <project> remove <host>...
+  cl policy <project> open                 # every public host, logged
+  cl policy <project> closed               # back to the default
+  ```
+
+  A project is **closed** unless you open it: it reaches what installing
+  dependencies needs (`coi/gateway/closed.hosts`: GitHub, the npm, RubyGems,
+  PyPI and crates.io registries, mise, Playwright's browsers, Ubuntu's
+  packages). A change applies at once, also to a running session. The board
+  (`cl status`) marks open projects.
+- **Only public addresses**, whatever the list says: the gateway resolves the
+  name itself and never connects to the VM, the Mac, another container or
+  your LAN.
+
+The hub asks you before it opens a project or allows a host
+(`.claude/settings.json`). A worker that is refused a host is told to name
+it and stop, not to look for another way.
+
+What this doesn't do:
+
+- The closed list has GitHub and the package registries on it, and those
+  accept uploads from anyone with an account of their own. The gateway
+  doesn't look inside TLS, so an agent that is set on it can still send a
+  project's files out that way. What the list stops is everything else:
+  arbitrary servers, paste sites, a tunnel to the Anthropic API with another
+  account.
+- Claude Code's WebFetch works only in an open project: it first asks
+  `api.anthropic.com` about the page's domain, directly, and a closed
+  project has no tunnel to it on purpose. WebSearch works everywhere (it
+  runs on Anthropic's side).
+- A program that ignores the proxy variables reaches nothing.
+- `cl gateway` shows whether the gateway runs. While it's down, sessions
+  reach nothing, not even Claude; `./setup.sh` starts it.
 
 ## GitHub access
 
@@ -377,6 +439,24 @@ coi build --profile rails    # optional: a stack (rails / node / rust / python);
 coi health
 ```
 
+The gateway (see [Network](#network-the-gateway)), also in the VM. Caddy's
+own service is masked before the install, so it never serves on port 80:
+
+```bash
+sudo systemctl mask caddy.service
+sudo apt-get install -y caddy
+sudo install -d -o "$USER" -g "$USER" -m 700 /etc/coilab-gateway /etc/coilab-gateway/policies
+```
+
+Then two units in `/etc/systemd/system/`, `coilab-anthropic.service` and
+`coilab-gateway.service`: copy them from the "Gateway" step of `setup.sh`
+(they name your VM user and this folder's path), and
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now coilab-anthropic.service coilab-gateway.service   # needs the Claude token (below)
+```
+
 To start over, delete the VM on the Mac (`limactl delete --force coi`) and
 begin again at `limactl create`. To test a session the way `setup.sh` does,
 see "Verifying" in `CLAUDE.md`.
@@ -518,7 +598,8 @@ notes. Nothing in the repo root is seeded into containers.
 To upgrade coi, change `COI_VERSION` in `setup.sh` after reading the
 [CHANGELOG](https://github.com/coipond/coi/blob/master/CHANGELOG.md),
 and re-run it. It installs and checks the new binary and rebuilds every
-image it finds, resuming after an interruption. Existing containers keep
+image it finds, resuming after an interruption (it rebuilds them too when a
+profile's `build.sh` changes). Existing containers keep
 their old image until `coi shutdown <container>`.
 
 ## Gotchas
@@ -542,11 +623,18 @@ their old image until `coi shutdown <container>`.
 - iOS apps can't be built in the sandbox: Xcode runs only on macOS. A mobile
   app's backend and JS code can; Android builds are untested here (Google
   ships the Android SDK tools for x86-64 Linux, the VM is arm64).
-- For a repo you don't trust, use coi's built-in `coi shell --profile
-  hardened`: coi's own image (none of the stacks here), an ephemeral
-  container, no Docker and fewer kernel syscalls (`reduce_kernel_surface`),
-  and `database.yml` masked. The stack profiles keep coi's default (Docker
-  available).
+- coi's built-in `default` and `hardened` profiles don't work here: their
+  image has no gateway relay, so a session in it reaches nothing, not even
+  Claude. A repo you don't trust runs like any other project: closed
+  network, no token in the container.
+- With plain `coi shell` / `coi run` in a project folder, the `coi` command
+  of `mac/coilab.sh` passes the project's generated profile (the one with
+  its gateway socket). Called another way (`limactl shell ... coi`), pass
+  `--profile "$(coilab profile <project>)"` yourself.
+- A container made before the gateway keeps working: `cl` adds the relay to
+  it at its next start. git over SSH and Docker pulls in such a container
+  need the new image (`coi shutdown <container>` deletes it, with its gems
+  and database; the next start makes a new one).
 - Never `nohup` a dev server; without a TTY watchers exit (the context files
   tell Claude to use a tmux window).
 

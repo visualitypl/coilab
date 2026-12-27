@@ -432,12 +432,16 @@ note "Done; the final check at the end shows anything left."
 
 step "Container images"
 note "Images are the starting point of each container. The first run builds them"
-note "(10-15 minutes, no input needed); later runs keep them until coi is upgraded."
-# The VM records the coi version the images were last built with, only after
-# every build has succeeded, so an interrupted rebuild resumes on the next run.
+note "(10-15 minutes, no input needed); later runs keep them until coi is upgraded"
+note "or a profile's build script changes."
+# The VM records what the images were last built with: the coi version and
+# the profiles' build scripts (a change to one, such as the gateway relay in
+# base, needs new images). Written only after every build has succeeded, so
+# an interrupted rebuild resumes on the next run.
 IMAGES_MARK='$HOME/.coi-images-built-with'
+images_version="$COI_VERSION $(cat "$REPO"/coi/profiles/*/build.sh | shasum -a 256 | cut -c1-12)"
 rebuild=false
-[ "$(vm bash -c "cat $IMAGES_MARK 2>/dev/null" || true)" = "$COI_VERSION" ] || rebuild=true
+[ "$(vm bash -c "cat $IMAGES_MARK 2>/dev/null" || true)" = "$images_version" ] || rebuild=true
 build() {
   local image="$1"; shift
   if $rebuild || ! vm incus image info "$image" >/dev/null 2>&1; then
@@ -461,7 +465,7 @@ build coi-base --profile base
 for s in ${wanted[@]+"${wanted[@]}"}; do
   build "coi-$s" --profile "$s"
 done
-$rebuild && vm bash -c "echo $COI_VERSION > $IMAGES_MARK"
+$rebuild && vm bash -c "echo '$images_version' > $IMAGES_MARK"
 # Each build keeps the previous versions (about 1.5 GB each); three of every
 # image filled the VM's disk. Keep only the current one: containers created
 # from an older one are unaffected.
@@ -513,6 +517,89 @@ elif [ -t 0 ]; then
 else
   note "Missing, and this run can't ask for it (no terminal input)."
   pending+=("Claude token: run ./setup.sh in a terminal, or see README.md, \"Claude token\".")
+fi
+
+step "Gateway: the containers' only way out"
+# Containers have no network (coi/config.toml). Each reaches one Unix socket
+# of the gateway in the VM: a small proxy (coi/gateway/coilab-gateway.py)
+# that lets through the hosts on the project's list, and Caddy, which sends
+# Claude's requests on to Anthropic with the token, so the token never enters
+# a container. Both run from the read-only coi/ mount, as your VM user.
+if ! vm bash -c 'command -v caddy >/dev/null'; then
+  note "Installing Caddy in the VM (Ubuntu's package)."
+  # Masked first, so the package can't start its own web server on port 80.
+  vm sudo systemctl mask caddy.service >/dev/null 2>&1
+  vm sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy >/dev/null
+fi
+vm_user="$(vm id -un)"
+# The projects' lists of allowed hosts; coilab writes them (cl policy).
+vm sudo install -d -o "$vm_user" -g "$vm_user" -m 700 /etc/coilab-gateway /etc/coilab-gateway/policies
+# install_unit <name>: the unit from stdin; prints "changed" when it differs.
+install_unit() {
+  vm sudo bash -c 'f="/etc/systemd/system/$1"; new="$(cat)"
+    [ "$new" = "$(cat "$f" 2>/dev/null)" ] && exit 0
+    printf "%s\n" "$new" > "$f"; echo changed' _ "$1"
+}
+units_changed="$(
+  install_unit coilab-anthropic.service <<EOF
+[Unit]
+Description=coilab gateway: Claude's requests, sent on to Anthropic with the token
+RequiresMountsFor=$REPO/coi $REPO/home
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$vm_user
+RuntimeDirectory=coilab-anthropic
+RuntimeDirectoryMode=0700
+ExecStart=/bin/sh $REPO/coi/gateway/anthropic-proxy.sh
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=78
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  install_unit coilab-gateway.service <<EOF
+[Unit]
+Description=coilab gateway: the containers' way out, one socket per project
+RequiresMountsFor=$REPO/coi
+After=network-online.target coilab-anthropic.service
+Wants=network-online.target coilab-anthropic.service
+
+[Service]
+User=$vm_user
+RuntimeDirectory=coilab-gateway
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I $REPO/coi/gateway/coilab-gateway.py --socket-dir /run/coilab-gateway/sockets --policy-dir /etc/coilab-gateway/policies --anthropic-socket /run/coilab-anthropic/anthropic.sock
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+)"
+[ -z "$units_changed" ] || vm sudo systemctl daemon-reload
+vm sudo systemctl enable --quiet coilab-anthropic.service coilab-gateway.service
+if [ -s "$TOKEN_FILE" ]; then
+  # A restart cuts the requests of running sessions, so only when it's needed:
+  # a changed unit, a service that is down, or a token newer than the proxy
+  # that read it (it reads the token once, at start).
+  if [ -n "$units_changed" ] ||
+     ! vm systemctl is-active --quiet coilab-anthropic.service coilab-gateway.service ||
+     vm bash -c '[ "$(stat -c %Y "$1")" -gt "$(date -d "$(systemctl show -p ActiveEnterTimestamp --value coilab-anthropic.service)" +%s)" ]' _ "$TOKEN_FILE"; then
+    vm sudo systemctl restart coilab-anthropic.service coilab-gateway.service
+    sleep 3
+  fi
+  vm systemctl is-active --quiet coilab-anthropic.service coilab-gateway.service ||
+    die "the gateway didn't start in the VM, so sessions would reach nothing." \
+        "Its log: limactl shell $VM -- sudo journalctl -u coilab-anthropic -u coilab-gateway -n 30"
+  note "Running. Containers reach Claude and their project's allowed hosts through it;"
+  note "the Claude token stays in the VM. 'cl policy <project>' shows a project's list."
+else
+  note "Installed. It starts once the Claude token is saved: run ./setup.sh again then."
 fi
 
 agent_keys() { SSH_AUTH_SOCK="$AGENT_LINK" ssh-add -L 2>/dev/null || true; }
@@ -726,8 +813,9 @@ fi
 
 step "Test session"
 # Starts a throwaway container the way a real session does: from a folder in
-# ~/coilab/projects, which must reach the container as /workspace. Catches a
-# missing projects mount and containers that don't start.
+# ~/coilab/projects, which must reach the container as /workspace, and with
+# the project's gateway socket. Catches a missing projects mount, containers
+# that don't start and a gateway that Claude's requests don't get through.
 if [ -s "$TOKEN_FILE" ]; then
   check_dir="$PROJECTS/smoke-setup"
   check_log="$(mktemp -t coi-setup-check)"
@@ -735,17 +823,23 @@ if [ -s "$TOKEN_FILE" ]; then
   before="$(vm incus list --format csv --columns n)"
   note "Starting a test container from $check_dir (about a minute)."
   check_ok=true
-  limactl shell --workdir "$check_dir" "$VM" -- coi run --profile base -- \
-    bash -c 'test -f /workspace/.setup-check' >"$check_log" 2>&1 || check_ok=false
+  check_profile="$("$REPO/bin/coilab" profile smoke-setup 2>"$check_log")" &&
+    limactl shell --workdir "$check_dir" "$VM" -- coi run --profile "$check_profile" -- \
+      bash -c 'test -f /workspace/.setup-check || { echo "no /workspace/.setup-check"; exit 1; }
+        code="$(curl -s -o /dev/null -m 20 -w "%{http_code}" "$ANTHROPIC_BASE_URL/")"
+        [ "$code" != 000 ] || { echo "Anthropic not reached through the gateway ($ANTHROPIC_BASE_URL)"; exit 1; }' \
+      >>"$check_log" 2>&1 || check_ok=false
   # The container the test created (a container is keyed by its folder).
   for c in $(comm -13 <(sort <<<"$before") <(vm incus list --format csv --columns n | sort)); do
     $check_ok || vm incus info --show-log "$c" >>"$check_log" 2>&1 || true
     vm coi shutdown "$c" >/dev/null 2>&1 || true
   done
   rm -rf "$check_dir" 2>/dev/null || true
+  vm bash -c 'rm -rf /etc/coilab-gateway/policies/smoke-setup.hosts "$HOME"/.coi/profiles/smoke-setup--*' || true
   if $check_ok; then
     rm -f "$check_log"
-    note "A container started and sees its project folder as /workspace."
+    note "A container started, sees its project folder as /workspace and reaches"
+    note "Anthropic through the gateway."
   else
     tail -25 "$check_log" | sed 's/^/      /'
     pending+=("The test session failed (above; full log: $check_log).")

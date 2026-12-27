@@ -165,3 +165,17 @@ belongs to the coi author.
     least one allowed domain", `internal/network/manager.go`), so there is
     no mode for a container with no network at all. *Here: one entry with
     a documentation address that routes nowhere, `192.0.2.1:9`.*
+31. **A `sudo` command that mentions `sudoers` is taken for a refused sudo
+    attempt** (v0.20.0). The `sudo_not_in_sudoers` pattern matched the
+    `auth.log` line of a successful `sudo rm -f ... /etc/sudoers.d/<file>`
+    (the word is in `COMMAND=`), level high, and paused the container. The
+    line stays in `auth.log`, so every later session of that container is
+    paused within seconds too. Could the pattern match sudo's own "NOT in
+    sudoers" message only, and could the watcher skip lines older than the
+    session?
+32. **No way to tell projects apart on one gateway but a socket per
+    project.** `[[sockets]]` entries from a profile are appended to the
+    config's, and their host path is static, so a per-project socket means
+    a generated profile per project. Could a socket's host path take the
+    workspace's name (as `env_commands` can, through `pwd`)? *Here: `coilab`
+    writes `~/.coi/profiles/<project>--...` on each start.*

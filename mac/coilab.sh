@@ -10,6 +10,9 @@
 # A session's workspace is the folder coi runs in. The VM sees only
 # ~/coilab/projects, so `coi shell` and `coi run` refuse to start anywhere else
 # (otherwise coi would use some other folder of the VM as the workspace).
+# A container's only way out is its project's gateway socket, which is named
+# in the profile coilab writes for the project, so `coi shell` and `coi run`
+# get that profile here unless you pass --profile yourself.
 
 case ":$PATH:" in
   *":$HOME/coilab/bin:"*) ;;
@@ -18,9 +21,19 @@ esac
 alias cl=coilab
 
 coi() {
-  local projects="$HOME/coilab/projects" workdir=/
+  local projects="$HOME/coilab/projects" workdir=/ project profile sub
   case "$PWD/" in
-    "$projects"/?*) workdir="$PWD" ;;
+    "$projects"/?*)
+      workdir="$PWD"
+      case "${1:-shell} $*" in
+        "shell "*--profile*|"run "*--profile*) ;;
+        "shell "*|"run "*)
+          project="${PWD#"$projects"/}"; project="${project%%/*}"
+          profile="$(coilab profile "$project")" || return 1
+          sub="${1:-shell}"; [ $# -eq 0 ] || shift
+          limactl shell --workdir "$workdir" "${COI_VM:-coi}" -- coi "$sub" --profile "$profile" "$@"
+          return ;;
+      esac ;;
     *)
       case "${1:-shell}" in
         shell|run)

@@ -5,15 +5,37 @@
 [defaults]
 profile = "base"             # bare `coi shell`; stacks: --profile rails|node|rust|python
 
-# Claude auth: a long-lived token from `claude setup-token` (on the Mac), read
-# in the VM at every session start and injected as CLAUDE_CODE_OAUTH_TOKEN. A
-# seeded .credentials.json doesn't last: its refresh token rotates whenever the
-# Mac (or another container) refreshes, which kills every other copy. The file
-# sits next to coi/ in the read-only home/ mount; coi seeds only named files
-# from home/.claude/, so it never reaches a container as a file. A missing file
-# aborts the launch.
+# The way out of a container is the coilab gateway in the VM (coi/gateway/,
+# installed by setup.sh), and nothing else:
+# - No network. coi refuses an empty allowlist, so the one entry is a
+#   documentation address (RFC 5737) that routes nowhere. No internet, no
+#   DNS, no port of the VM.
+# - The gateway is a Unix socket, one per project, which coi forwards into
+#   the container ([[sockets]]). It isn't listed here: coilab names the
+#   project's socket in the profile it generates for each start (bin/coilab,
+#   run_profile), so a session started without coilab has no way out at all.
+# - A relay in the container (coi-base, build.sh) exposes that socket on
+#   127.0.0.1:8377, which is both Claude's API address and the HTTP proxy for
+#   everything else. The gateway lets through what the project's policy
+#   allows (coi/gateway/closed.hosts, `cl policy`).
+[network]
+mode = "allowlist"
+allowed_domains = ["192.0.2.1:9"]
+
+[defaults.environment]
+ANTHROPIC_BASE_URL = "http://127.0.0.1:8377"
+HTTPS_PROXY = "http://127.0.0.1:8377"
+HTTP_PROXY = "http://127.0.0.1:8377"
+NO_PROXY = "localhost,127.0.0.1,::1"
+https_proxy = "http://127.0.0.1:8377"
+http_proxy = "http://127.0.0.1:8377"
+no_proxy = "localhost,127.0.0.1,::1"
+
+# Claude auth: the token from `claude setup-token` (home/.claude-oauth-token)
+# stays in the VM. The gateway adds it to Claude's requests, so a container
+# gets only this placeholder, which makes Claude Code start signed in.
 [defaults.env_commands]
-CLAUDE_CODE_OAUTH_TOKEN = 'grep -m1 "[^[:space:]]" "$(dirname "$COI_CONFIG")/../home/.claude-oauth-token"'   # missing or blank file: no match, launch aborts
+CLAUDE_CODE_OAUTH_TOKEN = 'echo coilab-gateway'
 
 # Per-project secrets are not listed here: coilab adds them to the profile it
 # generates for a project that has home/secrets/<project>.env (bin/coilab,
