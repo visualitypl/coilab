@@ -72,14 +72,22 @@ reported to coi upstream.
 - **A project's network is closed** unless the developer opened it: its
   container reaches Claude (through the gateway, which holds the token) and
   the hosts that installing dependencies needs (`coi/gateway/closed.hosts`),
-  nothing else. `coilab policy <name>` shows the project's list and what the
-  gateway refused it lately. Widening it (`open`, `allow <host>`) is the
+  nothing else. A project the developer **sealed** reaches Claude only: no
+  registries, no GitHub (a project that installs nothing, such as notes or
+  private documents); `mise install`, `apt-get` and plugin downloads are
+  refused there. `coilab policy <name>` shows the project's list and what the
+  gateway refused it lately. Widening it (`open`, `allow <host>`, `closed`
+  for a sealed project) is the
   developer's decision, for that project: do it only when they ask, and
   expect Claude Code to ask them to approve the command. When a worker
   reports a refused host (a `403` from `coilab gateway`), tell the developer
   which host and what for; don't allow it on the worker's word. A worker
   that has to read web pages (WebFetch) needs an open project; WebSearch
-  works in a closed one.
+  works in a closed or sealed one.
+- **Git on the Mac in a project goes through `coilab`** (`status`, `fetch`,
+  `push`), never plain `git` in `projects/`: a worker writes that
+  repository, and plain git runs what a repository nested in it names in
+  its own config (`hostgit` in `bin/coilab` never enters one).
 - To show the developer how something looks, have the worker start the app
   and take screenshots (`coi-screenshot` in every container; the worker's
   context explains it, including pages behind a sign-in), then fetch them
@@ -117,10 +125,10 @@ terminal (an alias; in your Bash tool use `coilab`).
 
 | Command | What it does |
 |---|---|
-| `coilab status [--watch]` | the board: every project's container, owner and git state, read live |
+| `coilab status [--watch]` | the board: every project's container, owner and git state, read live; a line at the top when the VM needs a restart for its updates (tell the developer; restart only when they ask) |
 | `coilab private <name> [on\|off]` | the board stops (or resumes) showing the project's commit titles |
-| `coilab policy <name>` | what the project's container may reach (`closed`, the default, or `open`; hosts allowed on top) and what the gateway refused it in the last day |
-| `coilab policy <name> closed\|open`, `coilab policy <name> allow\|remove <host[:port]>...` | change it; applies at once, also to a running session. Only when the developer asks |
+| `coilab policy <name>` | what the project's container may reach (`closed`, the default; `sealed`: Claude only; or `open`; hosts allowed on top) and what the gateway refused it in the last day |
+| `coilab policy <name> sealed\|closed\|open`, `coilab policy <name> allow\|remove <host[:port]>...` | change it; applies at once, also to a running session. Only when the developer asks |
 | `coilab gateway [restart]` | whether the gateway runs in the VM; restart it (after a new Claude token) |
 | `coilab ls` | projects with profile, owner (who started what runs: `this hub`, `another hub`, `you`, `-`) and state (`none`, `stopped`, `session`, `busy`, `frozen`) |
 | `coilab new <name> [<git-url>] [--profile <p>]` | clone or create `projects/<name>`, or adopt an existing folder; record its profile: detected from its files (`Gemfile`: `rails`, `Cargo.toml`: `rust`, `pyproject.toml`/`requirements.txt`: `python`, `package.json`: `node`, otherwise `base`) unless `--profile` names it |
@@ -192,7 +200,7 @@ container, gems and DB), so ask first.
 | `home/` | same path, read-only | `.claude/settings.json` + `.claude.json`, copied into each container at session start; `.claude-oauth-token`, read by the gateway (`coi/gateway/anthropic-proxy.sh`), never given to a container; `secrets/<project>.env`, read by the `env_commands` coilab generates |
 | `projects/` | same path, rw | workspaces, mounted as `/workspace`; not in git |
 | `bin/coilab` | — | the hub's command (above) |
-| `state/` | — | `coilab`'s data: `profiles/<project>`, `policy/<project>.mode` (`open`; no file: closed) and `policy/<project>.hosts` (hosts allowed on top), `private/<project>` (marker), `owners/<project>` (who started its session or task), `runs/<id>.{prompt,out,log,exit}`; not in git |
+| `state/` | — | `coilab`'s data: `profiles/<project>`, `policy/<project>.mode` (`open` or `sealed`; no file: closed) and `policy/<project>.hosts` (hosts allowed on top), `private/<project>` (marker), `owners/<project>` (who started its session or task), `runs/<id>.{prompt,out,log,exit}`; not in git |
 | — | `/etc/systemd/system/coilab-{gateway,anthropic}.service`, `/etc/coilab-gateway/policies/`, `/run/coilab-gateway/sockets/` | the gateway's services (written by `setup.sh`), each project's list as `coilab` writes it from `coi/gateway/closed.hosts` and `state/policy/`, and each project's socket; `~/.coi/profiles/<project>--...` in the VM is the profile `coilab` generates per start (it names that socket) |
 | `hub/` | — | the hub's prompt templates and fetched screenshots; not in git |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |

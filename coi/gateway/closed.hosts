@@ -1,6 +1,7 @@
 # What a project with the closed policy (the default) may reach: the hosts
 # that installing dependencies needs. `cl policy <project> allow <host>` adds
-# a host for one project; `cl policy <project> open` allows every public host.
+# a host for one project; `cl policy <project> open` allows every public host;
+# `cl policy <project> sealed` leaves this whole list out (Claude only).
 # Format: coilab-gateway.py. Port 443 unless another is given.
 #
 # Not here on purpose: api.anthropic.com. Claude's requests go through the

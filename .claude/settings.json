@@ -2,8 +2,8 @@
   "permissions": {
     "allow": ["Bash(coilab *)", "Bash(bin/coilab *)", "Edit(./hub/**)"],
     "ask": [
-      "Bash(coilab policy * open*)", "Bash(coilab policy * allow*)",
-      "Bash(bin/coilab policy * open*)", "Bash(bin/coilab policy * allow*)"
+      "Bash(coilab policy * open*)", "Bash(coilab policy * allow*)", "Bash(coilab policy * closed*)",
+      "Bash(bin/coilab policy * open*)", "Bash(bin/coilab policy * allow*)", "Bash(bin/coilab policy * closed*)"
     ],
     "deny": [
       "Read(./projects/**)", "Edit(./projects/**)",

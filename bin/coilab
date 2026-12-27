@@ -38,9 +38,11 @@ Projects:
                                       commit titles
   cl policy <name>                    what the project's container may reach, and what
                                       the gateway refused it lately
-  cl policy <name> closed|open        closed (the default): the hosts installing
+  cl policy <name> sealed|closed|open closed (the default): the hosts installing
                                       dependencies needs (coi/gateway/closed.hosts);
-                                      open: every public host, logged
+                                      sealed: Claude only, for a project that installs
+                                      nothing (notes, private data); open: every public
+                                      host, logged
   cl policy <name> allow|remove <host[:port]>...
                                       one more host for this project (*.example.com:
                                       every subdomain; port 443 unless given), or take
@@ -267,15 +269,21 @@ run_profile() {
 
 # --- gateway -------------------------------------------------------------
 # A project's network policy, kept on the Mac in state/policy/: <project>.mode
-# holds "open" (no file: closed) and <project>.hosts the hosts allowed for
-# this project on top. The gateway reads <project>.hosts in GW_POLICIES on
-# every request, so a change applies at once, also to a running session.
+# holds "open" or "sealed" (no file: closed) and <project>.hosts the hosts
+# allowed for this project on top. A sealed project's list is those hosts
+# alone, usually none: it reaches Claude and nothing else. The gateway reads
+# <project>.hosts in GW_POLICIES on every request, so a change applies at
+# once, also to a running session.
 policy_mode() {
-  if [ "$(cat "$STATE/policy/$1.mode" 2>/dev/null)" = open ]; then echo open; else echo closed; fi
+  case "$(cat "$STATE/policy/$1.mode" 2>/dev/null)" in
+    open) echo open ;;
+    sealed) echo sealed ;;
+    *) echo closed ;;
+  esac
 }
 policy_text() {
   printf '# %s: %s. Written by coilab on each start and each `cl policy`.\n' "$1" "$(policy_mode "$1")"
-  cat "$LAB/coi/gateway/closed.hosts"
+  [ "$(policy_mode "$1")" = sealed ] || cat "$LAB/coi/gateway/closed.hosts"
   if [ -s "$STATE/policy/$1.hosts" ]; then
     printf '\n# Allowed for this project (cl policy %s allow)\n' "$1"
     cat "$STATE/policy/$1.hosts"
@@ -456,7 +464,8 @@ git_summary() {   # $1 project, $2..: colors B D N Y G C
   else
     line="$line  ${C}not on origin$N"
   fi
-  dirty="$(hostgit "$name" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  # --ignore-submodules=all: see hostgit (never run git in a nested repository).
+  dirty="$(hostgit "$name" status --porcelain --ignore-submodules=all 2>/dev/null | wc -l | tr -d ' ')"
   [ "$dirty" = 0 ] || line="$line  ${Y}$dirty uncommitted$N"
   printf '%s\n' "$line"
   if is_private "$name"; then
@@ -484,6 +493,10 @@ status_board() {   # $1: 1 = colors
     printf '  %sThe VM is not running: limactl start coi%s\n\n' "$E" "$N"; return
   fi
   gateway_up || printf '  %sThe gateway is not running: sessions reach nothing. ./setup.sh starts it.%s\n' "$E" "$N"
+  # Ubuntu installs security updates by itself, but a new kernel runs only
+  # after a restart, and the VM's kernel is what keeps containers apart.
+  ! vm test -e /var/run/reboot-required ||
+    printf '  %sThe VM has updates that need a restart (a new kernel, usually). With no session running: limactl stop %s && limactl start %s%s\n' "$Y" "$VM" "$VM" "$N"
   local lines name prof own st ct f id since
   lines="$(projects_tsv)"
   [ -n "$lines" ] || { printf '\n  %sNo projects yet: cl new <name> ...%s\n\n' "$D" "$N"; return; }
@@ -493,7 +506,10 @@ status_board() {   # $1: 1 = colors
     ct="$D"
     case "$st" in session) ct="$G" ;; busy) ct="$U" ;; frozen*) ct="$E" ;; esac
     printf '\n  %s%s%s  %s%s%s · %s%s%s' "$B" "$name" "$N" "$D" "$prof" "$N" "$ct" "$st" "$N"
-    [ "$(policy_mode "$name")" = closed ] || printf ' · %snetwork open%s' "$Y" "$N"
+    case "$(policy_mode "$name")" in
+      open) printf ' · %snetwork open%s' "$Y" "$N" ;;
+      sealed) printf ' · %ssealed%s' "$D" "$N" ;;
+    esac
     if [ "$own" != - ]; then
       since="$(cut -f3 "$STATE/owners/$name" 2>/dev/null || true)"
       printf '  %sstarted by %s%s%s' "$D" "$own" "${since:+, $since}" "$N"
@@ -779,14 +795,14 @@ cmd_shot() {
 # What a project's container may reach (state/policy/, the gateway).
 cmd_policy() {
   local name="${1:-}" action="${2:-}" hosts h tmp
-  [ -n "$name" ] || die "usage: cl policy <name> [closed|open|allow <host>...|remove <host>...]"
+  [ -n "$name" ] || die "usage: cl policy <name> [sealed|closed|open|allow <host>...|remove <host>...]"
   need_project "$name"
   shift; [ $# -eq 0 ] || shift
   hosts="$STATE/policy/$name.hosts"
   mkdir -p "$STATE/policy"
   case "$action" in
     "") ;;
-    open) [ $# -eq 0 ] || die "usage: cl policy $name open"; printf 'open\n' > "$STATE/policy/$name.mode" ;;
+    open|sealed) [ $# -eq 0 ] || die "usage: cl policy $name $action"; printf '%s\n' "$action" > "$STATE/policy/$name.mode" ;;
     closed) [ $# -eq 0 ] || die "usage: cl policy $name closed"; rm -f "$STATE/policy/$name.mode" ;;
     allow|remove)
       [ $# -ge 1 ] || die "usage: cl policy $name $action <host[:port]>..."
@@ -802,16 +818,16 @@ cmd_policy() {
           if [ -n "$tmp" ]; then printf '%s\n' "$tmp" > "$hosts"; else rm -f "$hosts"; fi
         fi
       done ;;
-    *) die "usage: cl policy <name> [closed|open|allow <host>...|remove <host>...]" ;;
+    *) die "usage: cl policy <name> [sealed|closed|open|allow <host>...|remove <host>...]" ;;
   esac
   if [ -n "$action" ] && [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null </dev/null)" = Running ]; then
     sync_policy "$name"
   fi
-  if [ "$(policy_mode "$name")" = open ]; then
-    echo "$name: open: every public host (ports 443 and 80), logged."
-  else
-    echo "$name: closed: the hosts in coi/gateway/closed.hosts (package registries, GitHub, mise, Ubuntu)."
-  fi
+  case "$(policy_mode "$name")" in
+    open) echo "$name: open: every public host (ports 443 and 80), logged." ;;
+    sealed) echo "$name: sealed: Claude only; no package registries, no GitHub (cl policy $name closed brings them back)." ;;
+    *) echo "$name: closed: the hosts in coi/gateway/closed.hosts (package registries, GitHub, mise, Ubuntu)." ;;
+  esac
   [ ! -s "$hosts" ] || echo "  also allowed here: $(tr '\n' ' ' < "$hosts")"
   [ -z "$action" ] || return 0
   # What the gateway refused this project in the last day, most frequent first.
@@ -927,10 +943,16 @@ cmd_task() {
 # and .git/hooks read-only in the container). github.com goes over SSH, so
 # the developer's ssh setup picks the key, and asks for approval if it's
 # set up to.
+# Repositories below the project's own (submodules, a `git init` in a
+# subfolder) are never entered: coi protects the config of the ones it finds
+# when a session starts, so one the worker makes during a session has a
+# config of its own, and git would run what that names (a clean filter, on a
+# plain `git status` in the project). Their state isn't part of the board.
 hostgit() {
   local name="$1"; shift
   git -C "$(workspace "$name")" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
     -c protocol.ext.allow=never -c core.sshCommand=ssh -c credential.helper= \
+    -c diff.ignoreSubmodules=all -c submodule.recurse=false -c status.submoduleSummary=false \
     -c url."git@github.com:".insteadOf=https://github.com/ "$@"
 }
 protected_branches() {

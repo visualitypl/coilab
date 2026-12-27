@@ -251,20 +251,28 @@ can't pass for another one.
   cl policy <project> remove <host>...
   cl policy <project> open                 # every public host, logged
   cl policy <project> closed               # back to the default
+  cl policy <project> sealed               # Claude only
   ```
 
-  A project is **closed** unless you open it: it reaches what installing
+  A project is **closed** unless you change it: it reaches what installing
   dependencies needs (`coi/gateway/closed.hosts`: GitHub, the npm, RubyGems,
   PyPI and crates.io registries, mise, Playwright's browsers, Ubuntu's
-  packages). A change applies at once, also to a running session. The board
-  (`cl status`) marks open projects.
+  packages). A **sealed** project reaches Claude and nothing else (plus the
+  hosts you `allow` it): for a project that installs nothing, such as notes
+  or private documents, where the registries and GitHub would only be ways
+  to send files out. In a sealed project `mise install`, `apt-get`, package
+  installs and Claude Code's plugin and update downloads are refused; set it
+  to `closed` for the time they are needed. A change applies at once, also
+  to a running session. The board (`cl status`) marks open and sealed
+  projects.
 - **Only public addresses**, whatever the list says: the gateway resolves the
   name itself and never connects to the VM, the Mac, another container or
   your LAN.
 
-The hub asks you before it opens a project or allows a host
-(`.claude/settings.json`). A worker that is refused a host is told to name
-it and stop, not to look for another way.
+The hub asks you before it widens a project's network: opening it, allowing
+a host, or taking it from sealed back to closed (`.claude/settings.json`).
+A worker that is refused a host is told to name it and stop, not to look
+for another way.
 
 What this doesn't do:
 
@@ -273,7 +281,7 @@ What this doesn't do:
   doesn't look inside TLS, so an agent that is set on it can still send a
   project's files out that way. What the list stops is everything else:
   arbitrary servers, paste sites, a tunnel to the Anthropic API with another
-  account.
+  account. A sealed project has none of those hosts.
 - Claude Code's WebFetch works only in an open project: it first asks
   `api.anthropic.com` about the page's domain, directly, and a closed
   project has no tunnel to it on purpose. WebSearch works everywhere (it
@@ -518,6 +526,17 @@ keeps it on screen, redrawn every 5 seconds. Commit titles can give away
 what a project holds (a personal budget, say), and the board lands in the
 hub's transcript: `cl private <name>` hides that project's commit titles
 from it (`cl private <name> off` shows them again).
+
+The board also says when the VM needs a restart: Ubuntu installs security
+updates in it by itself, but a new kernel runs only after one, and that
+kernel is what keeps containers apart. With no session running: `limactl
+stop coi && limactl start coi`.
+
+On the Mac, run git in a project through `cl` (`status`, `fetch`, `push`),
+not plain `git` in `projects/`: a worker writes that repository, and git
+runs what a repository nested in it names in its own config. `cl` never
+enters one (`docs/how-it-works.md`, "Git on the Mac in a worker's
+repository").
 
 **Screenshots.** Every container has a headless Chromium and
 `coi-screenshot <url or /path> [<file.png>]`, so a worker can look at the

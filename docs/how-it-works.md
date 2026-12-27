@@ -430,6 +430,15 @@ What the two prototype entries above found, built in:
   `*:80` when open) as the project's list on every start and every `coilab
   policy` change. The gateway reads the list on every request, so a change
   reaches a running session at once (verified: allow, remove, open, closed).
+  A **sealed** project's list is its own hosts alone, usually none (a
+  comment line and nothing else; the file has to exist, since the gateway
+  opens a socket per list). Verified 2026-12-27 in a smoke project: closed,
+  `rubygems.org` and `github.com` answer and `example.com` gets `403`;
+  sealed, all three get `403`, the gateway's Anthropic side still answers,
+  and a headless task (`--model haiku`) runs. Claude Code itself is refused
+  `github.com` (its plugin marketplaces) and `api.anthropic.com` there, and
+  works without them; a new container gets no marketplace plugins while
+  its project is sealed.
 - **Verified end to end** in smoke projects: a container from the new image
   and one retrofitted, an interactive session, a headless task with
   `--model haiku --effort low`, a refused host (`403`, in `coilab policy`),
@@ -437,6 +446,39 @@ What the two prototype entries above found, built in:
   public address".
 - The monitor: nothing from the gateway's traffic (loopback). Two false
   alarms met on the way are upstream questions 29 and 31.
+
+## Git on the Mac in a worker's repository (2026-12-27)
+
+`coilab status`, `fetch` and `push` run git on the Mac in a repository the
+worker writes; the board does it at every hub start (the SessionStart hook).
+coi mounts the root `.git/config`, `.git/hooks`, `.git/info/attributes` and
+`.git/commondir` read-only, and the same entries of every repository it
+finds below the root when a session starts (three levels deep;
+`internal/session/security.go`, `expandNestedGit`: "a git dir created
+during the session stays unprotected until the next launch"). So a worker
+can make one during a session, with a config of its own, and add it to the
+index.
+
+Checked with git 2.50.1 on the Mac, outside `projects/`, with a marker file
+as the command:
+
+- A plain `git status` in the project runs `git status` in the nested
+  repository, which runs the `clean` filter its config names for a file
+  whose stat changed: the command ran. `-c core.fsmonitor=false` and
+  `-c core.hooksPath=/dev/null` reach the nested run (git passes `-c` on),
+  but a filter's name is the worker's choice, so no `-c` turns it off.
+- With `--ignore-submodules=all`, or with `-c diff.ignoreSubmodules=all`
+  alone, git doesn't enter the nested repository: the command didn't run.
+  `hostgit` in `bin/coilab` sets the `-c` for every call and the board's
+  `status` passes the flag too. `log`, `rev-list` and `symbolic-ref` don't
+  enter one; `fetch` and `push` already had `--no-recurse-submodules`.
+- A `.git/commondir` naming a directory with its own `config` works the
+  same way for the root repository (git reads that config); coi's read-only
+  placeholder (`./`) is what stops it.
+
+What `coilab` can't cover: plain `git` run by hand in `projects/` on the
+Mac, or an editor's git integration opened on a project there. Use `cl`,
+or git inside the container.
 
 ## Installation (what `setup.sh` handles)
 

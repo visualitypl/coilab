@@ -35,8 +35,9 @@ Anything that breaks what this setup promises (README, `docs/how-it-works.md`):
 - a container using the GitHub key without the developer's approval, or
   reaching a repository the containers' account wasn't invited to,
 - `coilab push` sending a protected or default branch, or forcing a push,
-- `coilab fetch` / `coilab push` running code from a project on the Mac
-  (hooks, git config, submodules),
+- `coilab status` / `coilab fetch` / `coilab push` running code from a
+  project on the Mac (hooks, git config, submodules and other nested
+  repositories),
 - `setup.sh` installing something it didn't verify.
 
 ## What belongs elsewhere
