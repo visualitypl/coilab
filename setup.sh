@@ -231,10 +231,39 @@ agent_target="$(readlink "$AGENT_LINK" 2>/dev/null || true)"
   die "$AGENT_LINK exists but isn't a symbolic link." \
       "Setup uses that path to connect containers to an SSH agent. Check what the file" \
       "is, rename it, then run ./setup.sh again."
+# Whether agent.toml limits 1Password's agent to the "coi" vault and nothing
+# else. Every container reaches this agent, so any other vault or key entry in
+# it is a key containers could use. Absent is fine: setup writes a safe one
+# below. Anything that isn't exactly one [[ssh-keys]] block naming the "coi"
+# vault counts as unsafe, so a line setup doesn't recognise can't widen it.
+op_agent_toml_safe() {
+  [ -e "$OP_AGENT_TOML" ] || return 0
+  local line headers=0 vaults=0
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    line="$(printf '%s' "$line" | tr -d '[:space:]')"
+    [ -z "$line" ] && continue
+    case "$line" in
+      "[[ssh-keys]]") headers=$((headers + 1)) ;;
+      "vault=\"$OP_VAULT\"") vaults=$((vaults + 1)) ;;
+      *) return 1 ;;
+    esac
+  done < "$OP_AGENT_TOML"
+  [ "$headers" = 1 ] && [ "$vaults" = 1 ]
+}
 if ! $use_1password && { [ -z "$agent_target" ] || [ "$agent_target" = "$OP_SOCK" ]; }; then
   agent_target=none
   ln -sfn none "$AGENT_LINK"
-elif [ -z "$agent_target" ]; then
+elif [ -z "$agent_target" ] || [ "$agent_target" = "$OP_SOCK" ]; then
+  # Heading for 1Password's agent, which every container reaches. Refuse to
+  # wire it in (or to leave it wired) while agent.toml could offer a key
+  # outside the "coi" vault — the later check only warned, after the link.
+  op_agent_toml_safe ||
+    die "$OP_AGENT_TOML exists but doesn't limit 1Password to the \"$OP_VAULT\" vault alone." \
+        "Every coi container can use every key that file lets the agent offer, so setup won't" \
+        "connect containers to 1Password until it names only the \"$OP_VAULT\" vault. Make it" \
+        "exactly two lines —  [[ssh-keys]]  and  vault = \"$OP_VAULT\"  — or remove the file and" \
+        "let setup write it, then run ./setup.sh again."
   agent_target="$OP_SOCK"
   ln -sfn "$OP_SOCK" "$AGENT_LINK"
 fi

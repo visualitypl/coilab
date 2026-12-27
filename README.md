@@ -340,7 +340,11 @@ How:
   (`[ssh] forward_agent`). 1Password asks you on every request (Touch ID):
   each fetch, pull or push. `~/.config/1Password/ssh/agent.toml` (written by
   `setup.sh`) limits the agent to the keys in the `coi` vault, so containers
-  can't ask for your personal keys.
+  can't ask for your personal keys. `setup.sh` refuses to connect containers
+  to 1Password while that file names anything beyond the `coi` vault (another
+  vault, a key or an `item`): the agent reaches every container, so a stray
+  entry would be a key they could use. Fix the file to only
+  `[[ssh-keys]]` / `vault = "coi"`, or remove it and let setup rewrite it.
 
 One-time setup:
 
@@ -426,7 +430,7 @@ brew install lima gh && gh auth login -w -p ssh            # gh: as yourself; gi
 curl -fsSL https://claude.ai/install.sh | bash             # Claude Code, for claude setup-token
 brew install --cask 1password 1password-cli                # skip both for no GitHub access
 mkdir -p ~/coilab/projects ~/.config/1Password/ssh
-printf '[[ssh-keys]]\nvault = "coi"\n' > ~/.config/1Password/ssh/agent.toml   # containers get only the coi vault's keys
+printf '[[ssh-keys]]\nvault = "coi"\n' > ~/.config/1Password/ssh/agent.toml   # only the coi vault's keys; setup refuses to link 1Password if this names anything more
 ln -sfn "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ~/.ssh/coi-agent.sock   # or: ln -sfn none ...
 echo '[ -f "$HOME/coilab/mac/coilab.sh" ] && . "$HOME/coilab/mac/coilab.sh"' >> ~/.zshrc   # coilab, cl, coi on the Mac
 limactl create --name coi --cpus 8 --memory 12 --disk 280 ~/coilab/lima.yaml   # all CPUs but 2, half the RAM (GiB), pool size + 30 GiB
