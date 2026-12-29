@@ -85,7 +85,8 @@ coi and Claude Code behaviors it relies on, as verified.
 ├── projects/        ← one folder per project (not in git), each its own container
 ├── bin/coilab       ← the hub's command, `cl` in your terminal
 ├── coi/, home/      ← what the VM sees (read-only): coi's config, the gateway, the Claude token
-└── state/, hub/     ← coilab's task logs, the hub's prompts and screenshots (not in git)
+├── workflow/        ← the hub's work flow: research, plan, implement, review; briefs and models
+└── state/, hub/     ← coilab's task logs, the hub's own prompts and screenshots (not in git)
 ```
 
 The VM sees only `coi/`, `home/` (both read-only) and `projects/`
@@ -193,6 +194,7 @@ limactl start coi`, then `./setup.sh` grows the pool to fit.
 | `bin/coilab` | The `coilab` command (`cl`): projects, sessions and tasks (see "Working with the hub") |
 | `mac/coilab.sh` | Loaded from `~/.zshrc`: `coilab` on PATH, the `cl` alias, and the `coi` command, which runs coi in the VM in the current folder |
 | `.claude/settings.json` | The hub's permissions (`coilab` without prompts, but it asks before widening a project's network, before a push that changes `.github/` and before it edits the sandbox itself: `bin/`, `coi/`, `home/`, `mac/`, `setup.sh`, `lima.yaml`, its own settings; no access to `projects/`, the Claude token or `home/secrets/`, and no edits in `state/`) and the hook that shows `cl status` when a hub starts |
+| `workflow/` | The hub's work flow for a piece of work (research, plan, iterate, implement, review): each step's brief, model and effort |
 | `state/`, `hub/`, `projects/` | Not in git: coilab's profiles, network policies, owners, its record of what each origin has and task logs; the hub's prompt templates and screenshots; the projects |
 | `github-access.sh` | Invites the containers' GitHub account to a repo, removes it, or shows its role |
 | `CLAUDE.md` | Operating notes for Claude Code run in this folder on the Mac |

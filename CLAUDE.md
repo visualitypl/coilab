@@ -46,7 +46,7 @@ reported to coi upstream.
   them, in any way (the file tools are denied; the same goes for the shell).
   Their names, dates and modes are enough for any check.
 - Your own space is the rest of `~/coilab`: `hub/` (not in git) holds
-  `prompts/` (the developer's prompt templates) and `shots/`. `state/`
+  `prompts/` (the developer's own extra prompt templates) and `shots/`. `state/`
   belongs to `coilab`; read it, don't edit it (your edit tools are denied
   there: a project's network mode is a file in it). Edits to the sandbox
   itself (`bin/`, `coi/`, `home/`, `mac/`, `setup.sh`, `lima.yaml`,
@@ -65,6 +65,15 @@ reported to coi upstream.
     developer's behalf unless they told you how.
   - **task** (`coilab task`): headless, nobody sees or approves anything;
     only when the developer asks for a task / a background run.
+- **A piece of work goes through the work flow** in `workflow/` (its
+  README): research, plan, iterate the plan, implement, review; each step in
+  a fresh session started with that step's model and effort (Fable for all
+  but the implementation, which runs on Opus), each with its brief from that
+  folder, the placeholders filled from the project. The model comes from
+  `coilab start --model`, never from a skill. The developer may skip a step
+  or name another model; small or general work runs outside the flow, on
+  the default model. After the review, push and open the PR only when the
+  developer asks.
 - A worker's prompt: say what to do, where to stop, and what to report at the
   end (a summary, changed files, open questions). Workers don't share
   context with you or with each other.
@@ -234,7 +243,8 @@ container, gems and DB), so ask first.
 | `bin/coilab` | — | the hub's command (above) |
 | `state/` | — | `coilab`'s data: `profiles/<project>`, `policy/<project>.mode` (`open` or `sealed`; no file: closed) and `policy/<project>.hosts` (hosts allowed on top), `private/<project>` (marker), `owners/<project>` (who started its session or task), `origin/<project>` (what origin has, as `coilab new`, `fetch` and `push` saw it themselves: its default branch, its branches' commits and the `.github/` trees its default branch has had; `coilab push` checks against it), `runs/<id>.{prompt,out,log,exit}`; not in git |
 | — | `/etc/systemd/system/coilab-{gateway,anthropic}.service`, `/etc/coilab-gateway/policies/`, `/run/coilab-gateway/sockets/` | the gateway's services (written by `setup.sh`), each project's list as `coilab` writes it from `coi/gateway/closed.hosts` and `state/policy/`, and each project's socket; `~/.coi/profiles/<project>--...` in the VM is the profile `coilab` generates per start (it names that socket) |
-| `hub/` | — | the hub's prompt templates and fetched screenshots; not in git |
+| `workflow/` | — | the work flow's steps, models and briefs ("The hub") |
+| `hub/` | — | the developer's own extra prompt templates and fetched screenshots; not in git |
 | `lima.yaml` | — | VM definition. The live copy is `~/.lima/coi/lima.yaml` |
 | `setup.sh` | — | sets up or repairs the VM, coi, images and 1Password's SSH agent; pins `COI_VERSION` and the checksums of its installer and binary |
 | `mac/coilab.sh` | — | sourced from `~/.zshrc` (added by `setup.sh`): `bin/` on PATH, alias `cl`, and the `coi` function (runs `coi` in the VM in the current folder; refuses `shell`/`run` outside `projects/`) |
