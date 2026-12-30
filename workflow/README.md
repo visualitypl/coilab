@@ -6,7 +6,7 @@ its brief from this folder. The skills come from the `rpi-v2` plugin
 (`visualitypl/visuality-marketplace`), which `home/.claude/settings.json`
 installs in every container, pinned to a commit (`ref`). `review_code` and
 the skills without a pinned model need rpi-v2 1.1.0 or later,
-`review_domain_language` 1.2.0, the naming rules in create_plan and iterate_plan 1.3.0.
+`review_domain_language` 1.2.0, the naming rules in create_plan and iterate_plan 1.3.0 (current: 1.3.1).
 
 | Step | Brief | Model / effort |
 |---|---|---|
