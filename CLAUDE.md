@@ -77,6 +77,15 @@ reported to coi upstream.
 - A worker's prompt: say what to do, where to stop, and what to report at the
   end (a summary, changed files, open questions). Workers don't share
   context with you or with each other.
+- **Write to a worker as the owner of the work would**, with no labels: no
+  "hub", "relayed", "from the developer", "hub question". The worker can't
+  tell your messages from the developer's typed ones and shouldn't need to;
+  labels make it write for a second party and give your wording the weight
+  of the developer's decision. Pass the developer's words as the content
+  itself. Mention the sandbox only where the task needs it ("don't push",
+  "no fetch"), as a rule of the task, not as a description of where it runs.
+  Its context (`coi/profiles/*/CONTEXT.md`) tells it to keep that
+  environment out of everything it leaves in the project.
 - GitHub goes one of two ways, set per machine; `readlink
   ~/.ssh/coi-agent.sock` tells which:
   - **`none`: containers have no key.** Workers only commit; tell them so
