@@ -360,7 +360,11 @@ gateway_relay() {
 # - brings its settings.json up to date with home/.claude/settings.json:
 #   the plugin list and marketplaces are taken whole from home/ (so a
 #   plugin removed there goes), the rest is merged over the container's
-#   copy, which keeps the keys coi merged in at the first seed (bypass mode).
+#   copy, which keeps the keys coi merged in at the first seed (bypass mode);
+# - forgets an installed plugin whose marketplace home/ pins to another
+#   commit (its gitCommitSha in installed_plugins.json): Claude updates the
+#   marketplace to the new ref but keeps a plugin it already installed at
+#   its old version, while it installs a listed plugin it doesn't have.
 refresh_claude_settings() {
   [ "$(state "$1")" = stopped ] || return 0
   limactl shell --workdir / "$VM" -- bash -c '
@@ -374,7 +378,16 @@ refresh_claude_settings() {
       jq "del(.effortLevel) | if (.env | type) == \"object\" then .env |= del(.ANTHROPIC_MODEL, .CLAUDE_CODE_EFFORT_LEVEL) else . end" \
         "$d/in" > "$d/out"
       incus file push --uid 1000 --gid 1000 --mode 0600 "$d/out" "$c$f"
-    done' _ "$(container "$1")" "$LAB/home/.claude/settings.json" </dev/null ||
+    done
+    p=/home/code/.claude/plugins/installed_plugins.json
+    if [ -f "$home" ] && incus file pull "$c$p" "$d/ip" 2>/dev/null; then
+      jq --slurpfile h "$home" "
+        ((\$h[0].extraKnownMarketplaces // {}) | with_entries(select(.value.source.ref != null)) | map_values(.source.ref)) as \$refs
+        | .plugins |= with_entries(select(
+            (.key | split(\"@\") | .[1]) as \$m
+            | (\$refs[\$m] == null) or all(.value[]; .gitCommitSha == \$refs[\$m])))" "$d/ip" > "$d/ip.out"
+      cmp -s "$d/ip" "$d/ip.out" || incus file push --uid 1000 --gid 1000 --mode 0600 "$d/ip.out" "$c$p"
+    fi' _ "$(container "$1")" "$LAB/home/.claude/settings.json" </dev/null ||
     die "couldn't refresh the Claude settings in $(container "$1")."
 }
 model_note() {  # " (model ..., effort ...)" when --model/--effort were given

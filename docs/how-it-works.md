@@ -205,6 +205,16 @@ one unprivileged system container per project (systemd, own services).
   merged in at the first seed. Claude installs a newly listed plugin in the
   background at session start, and a session asked to run its command
   picks it up then (verified 2026-12-11: `rpi-v2` in a reused container).
+  A plugin already installed is not updated, though (verified 2026-12-30,
+  Claude Code 2.1.358): after a new `ref` the container's marketplace clone
+  moved to it and the new version sat in the plugin cache, but
+  `installed_plugins.json` kept `rpi-v2` at 1.0.0 for two weeks of sessions,
+  so its newer skills were missing. The same pass therefore drops a plugin
+  from `installed_plugins.json` when its `gitCommitSha` isn't the `ref` its
+  marketplace is pinned to in `home/`; Claude installs it again at the
+  session's start (kaizapp-api: 1.0.0 to 1.2.0, recorded at the new ref, so
+  the next start keeps it). Smoke checks of a plugin release need a
+  container that had the old version, not a fresh one.
   A message `coilab send` pastes reaches Claude as pasted text, so a slash
   command at its start isn't run as a command; the worker loads the skill
   itself when the plugin is installed.
