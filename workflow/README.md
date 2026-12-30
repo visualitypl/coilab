@@ -5,7 +5,8 @@ session (`coilab stop`, then `coilab start` with the step's model), each with
 its brief from this folder. The skills come from the `rpi-v2` plugin
 (`visualitypl/visuality-marketplace`), which `home/.claude/settings.json`
 installs in every container, pinned to a commit (`ref`). `review_code` and
-the skills without a pinned model need rpi-v2 1.1.0 or later.
+the skills without a pinned model need rpi-v2 1.1.0 or later,
+`review_domain_language` 1.2.0.
 
 | Step | Brief | Model / effort |
 |---|---|---|
@@ -14,6 +15,15 @@ the skills without a pinned model need rpi-v2 1.1.0 or later.
 | 3. Iterate the plan (usually, not always) | `iterate_plan.md` | `fable` / `medium` |
 | 4. Implement | `implement_plan.md` | `opus` / `medium` |
 | 5. Review, local: no push, no PR needed | `review_code.md` | `fable` / `medium` |
+
+Optional, at two points: the domain language review,
+`/rpi-v2:review_domain_language`, a conversation with the developer about the
+names one change introduces and how they fit the project's language (brief:
+`review_domain_language.md`, `fable` / `high`). On the plan, between steps 2
+and 3, it amends the plan. On the branch, after step 5, it writes a change
+plan, which step 4's brief then runs in a fresh session (`opus` / `medium`).
+It writes nothing until the developer says so, so run it in a session with
+its window: the developer talks to it there.
 
 The model and effort come from the session only: `coilab start <name>
 --model <m> --effort <e>`. The skills don't pin a model (their research
